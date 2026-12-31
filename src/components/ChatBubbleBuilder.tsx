@@ -177,6 +177,18 @@ export const ChatBubbleBuilder: React.FC<ChatBubbleBuilderProps> = ({
         </div>
       </div>
 
+      {template.backgroundType === "color" && (
+        <div className="field">
+          <label>Warna Background Bubble</label>
+          <input
+            type="color"
+            value={template.backgroundColor.startsWith("#") ? template.backgroundColor : "#130c25"}
+            onChange={(e) => onChange({ ...template, backgroundColor: e.target.value })}
+            style={{ width: "100%", height: 32, padding: 2 }}
+          />
+        </div>
+      )}
+
       <div className="field">
         <label>Upload Frame Bubble (JPG / PNG / WebP)</label>
         <input type="file" accept="image/*,.jpg,.jpeg,.png,.webp" onChange={handleBgUpload} disabled={uploading} />

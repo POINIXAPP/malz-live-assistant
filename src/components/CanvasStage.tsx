@@ -396,6 +396,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               if (!layer.visible) return null;
               const isSelected = interactive && selectedLayerId === layer.id;
               const zIndex = 10 + index;
+              const layerScale = layer.scale || 1;
 
               return (
                 <div
@@ -433,9 +434,9 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 >
                   <div
                     style={{
-                      width: "100%",
-                      height: "100%",
-                      transform: `scale(${layer.scale || 1})`,
+                      width: `${100 / layerScale}%`,
+                      height: `${100 / layerScale}%`,
+                      transform: `scale(${layerScale})`,
                       transformOrigin: "top left",
                     }}
                   >

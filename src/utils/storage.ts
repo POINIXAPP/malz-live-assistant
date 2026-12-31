@@ -33,7 +33,7 @@ export const DEFAULT_CHAT_LAYER: SceneLayer = {
 
 export function createDefaultScene(orientation: Orientation = "portrait"): SceneConfig {
   return {
-    version: 5,
+    version: 6,
     name: orientation === "landscape" ? "Landscape Live Setup" : "Portrait Live Setup",
     orientation,
     layers: [
@@ -155,7 +155,7 @@ export function loadScene(orientation?: Orientation): SceneConfig {
       ...baseDefault,
       ...parsed,
       orientation: target,
-      version: 5,
+      version: 6,
       layers,
       guides: { ...baseDefault.guides, ...parsed.guides },
       chatTemplate: {
@@ -177,9 +177,9 @@ export function saveScene(
   channel?: BroadcastChannel | null
 ): { ok: boolean; error?: string } {
   try {
-    // Pertahankan idb:// untuk video lokal agar bisa dibaca di tab /#/render
     const sanitized: SceneConfig = {
       ...scene,
+      version: 6,
       layers: scene.layers.map((l) => ({
         ...l,
         src: l.kind === "video" && l.src?.startsWith("blob:") ? undefined : l.src,

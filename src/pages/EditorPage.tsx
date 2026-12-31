@@ -22,6 +22,7 @@ import {
   resetAllStorage,
   saveScene,
 } from "../utils/storage";
+import { deleteVideoBlob, saveVideoBlob } from "../utils/videoDb";
 
 const DUMMY_USERS = [
   { username: "MalzFan_01", badge: "TOP", text: "Gas terus bang, overlay-nya rapi!" },
@@ -49,8 +50,10 @@ export const EditorPage: React.FC = () => {
     channelRef.current = ch;
     if (!ch) return;
     const onMsg = (ev: MessageEvent<SyncMessage>) => {
-      if (ev.data?.type === "CHAT_PUSH") setChats((prev) => [...prev, ev.data.payload].slice(-30));
-      else if (ev.data?.type === "CHAT_CLEAR") setChats([]);
+      const msg = ev.data;
+      if (!msg) return;
+      if (msg.type === "CHAT_PUSH") setChats((prev) => [...prev, msg.payload].slice(-30));
+      else if (msg.type === "CHAT_CLEAR") setChats([]);
     };
     ch.addEventListener("message", onMsg);
     return () => {
@@ -60,8 +63,9 @@ export const EditorPage: React.FC = () => {
   }, []);
 
   const commitScene = (next: SceneConfig) => {
-    setScene(next);
-    const res = saveScene(next, channelRef.current);
+    const normalized: SceneConfig = { ...next, version: 6 };
+    setScene(normalized);
+    const res = saveScene(normalized, channelRef.current);
     setStatusError(!res.ok && res.error ? res.error : null);
   };
 
@@ -218,6 +222,11 @@ export const EditorPage: React.FC = () => {
         ],
       });
     } else if (sourceModal === "video") {
+      const cleanUrl = modalValue.trim();
+      if (!cleanUrl || cleanUrl === "https://") {
+        setStatusError("Masukkan URL video (.mp4 / .webm) yang valid.");
+        return;
+      }
       commitScene({
         ...scene,
         layers: [
@@ -226,7 +235,7 @@ export const EditorPage: React.FC = () => {
             id,
             kind: "video",
             name: modalTitle.trim() || "Video URL",
-            src: modalValue.trim(),
+            src: cleanUrl,
             loop: true,
             muted: true,
             x: 90,
@@ -310,7 +319,12 @@ export const EditorPage: React.FC = () => {
         <div className="header-actions">
           <select
             value={scene.orientation}
-            onChange={(e) => { const nextOri = e.target.value as Orientation; setSelectedLayerId(null); setScene(loadScene(nextOri)); }}
+            onChange={(e) => {
+              const nextOri = e.target.value as Orientation;
+              const nextScene = loadScene(nextOri);
+              setSelectedLayerId(null);
+              commitScene(nextScene);
+            }}
             style={{ background: "#120b24", color: "#f3e8ff", border: "1px solid rgba(168,85,247,0.35)", borderRadius: 7, padding: "6px 8px", fontSize: 12 }}
           >
             <option value="portrait">Portrait (1080×1920)</option>
@@ -342,8 +356,23 @@ export const EditorPage: React.FC = () => {
               const file = e.target.files?.[0];
               if (!file) return;
               try {
-                const parsed = JSON.parse(await file.text()) as SceneConfig;
-                commitScene({ ...scene, ...parsed, version: 5, guides: { ...scene.guides, ...parsed.guides } });
+                const parsed = JSON.parse(await file.text()) as Partial<SceneConfig>;
+                commitScene({
+                  ...scene,
+                  ...parsed,
+                  orientation: parsed.orientation === "landscape" ? "landscape" : scene.orientation,
+                  version: 6,
+                  layers: Array.isArray(parsed.layers) ? parsed.layers : scene.layers,
+                  guides: { ...scene.guides, ...parsed.guides },
+                  chatTemplate: {
+                    ...scene.chatTemplate,
+                    ...parsed.chatTemplate,
+                    elements: {
+                      ...scene.chatTemplate.elements,
+                      ...parsed.chatTemplate?.elements,
+                    },
+                  },
+                });
               } catch {
                 setStatusError("File JSON tidak valid.");
               }
@@ -391,7 +420,7 @@ export const EditorPage: React.FC = () => {
                     + Video File
                     <input type="file" accept="video/mp4,video/webm" hidden onChange={handleUploadVideoFile} />
                   </label>
-                  <button className="btn" onClick={() => { setSourceModal("video"); setModalTitle("Video URL"); setModalValue(""); }}>+ Video URL</button>
+                  <button className="btn" onClick={() => { setSourceModal("video"); setModalTitle("Video URL"); setModalValue("https://"); }}>+ Video URL</button>
                   <button className="btn" onClick={() => { setSourceModal("embed"); setModalTitle("Browser Link"); setModalValue(""); }}>+ Link/Embed</button>
                   <button className="btn" onClick={() => { setSourceModal("text"); setModalTitle("Banner Teks"); setModalValue("LIVE NOW"); }}>+ Teks</button>
                   <button

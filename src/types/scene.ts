@@ -70,7 +70,7 @@ export interface GuideSettings {
 }
 
 export interface SceneConfig {
-  version: 5;
+  version: 6;
   name: string;
   orientation: Orientation;
   layers: SceneLayer[];
