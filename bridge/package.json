@@ -1,0 +1,11 @@
+{
+  "name": "malz-chat-bridge",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "start": "node bridge.mjs" },
+  "dependencies": {
+    "firebase": "^11.10.0",
+    "tiktok-live-connector": "2.7.0"
+  }
+}

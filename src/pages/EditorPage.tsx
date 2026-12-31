@@ -3,6 +3,8 @@ import { CanvasStage } from "../components/CanvasStage";
 import { ChatBubbleBuilder } from "../components/ChatBubbleBuilder";
 import { ChatStreamOverlay } from "../components/ChatStreamOverlay";
 import { Icon, IconName } from "../components/Icons";
+import { LayerInspectorExtras } from "../components/LayerInspectorExtras";
+import { TikTokChatPanel } from "../components/TikTokChatPanel";
 import { OwnerPanelModal } from "../components/OwnerPanelModal";
 import { isFirebaseConfigured } from "../lib/firebase";
 import {
@@ -31,6 +33,7 @@ import {
   fileToOptimizedDataUrl,
   loadChats,
   loadScene,
+  ORIENTATION_DIMENSIONS,
   pushChatMessage,
   resetAllStorage,
   saveScene,
@@ -662,6 +665,7 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
           </main>
 
           <aside className="studio-inspector glass-card">
+            {isCloud && uid && <TikTokChatPanel uid={uid} onError={setStatusError} />}
             <div className="panel-title"><Icon name="link" /> Link Browser Source</div>
             {([
               ["portrait", "Portrait • 1080×1920", portraitRenderUrl],
@@ -701,6 +705,12 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
                   <label>Opacity ({Math.round(selectedLayer.opacity * 100)}%)</label>
                   <input type="range" min={0.1} max={1} step={0.05} value={selectedLayer.opacity} onChange={(e) => patchLayer(selectedLayer.id, { opacity: Number(e.target.value) })} />
                 </div>
+                <LayerInspectorExtras
+                  layer={selectedLayer}
+                  template={scene.chatTemplate}
+                  canvas={ORIENTATION_DIMENSIONS[scene.orientation]}
+                  onPatch={(patch) => patchLayer(selectedLayer.id, patch)}
+                />
                 {selectedLayer.kind === "embed" && (
                   <div className="field"><label>URL Embed</label><input value={selectedLayer.url || ""} onChange={(e) => patchLayer(selectedLayer.id, { url: e.target.value })} /></div>
                 )}
@@ -722,6 +732,7 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
             />
           </aside>
           <main className="chat-editor-preview glass-card">
+            {isCloud && uid && <TikTokChatPanel uid={uid} onError={setStatusError} />}
             <div>
               <div className="section-title">Link Input Khusus Live Chat</div>
               <div className="link-box">

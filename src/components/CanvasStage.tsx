@@ -213,49 +213,33 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
       const keepRatio = interaction.lockAspect || e.shiftKey;
       const ratio = interaction.origW / Math.max(1, interaction.origH);
-      let nextX = interaction.origX;
-      let nextY = interaction.origY;
-      let nextW = interaction.origW;
-      let nextH = interaction.origH;
-
       const h = interaction.handle;
-      if (h.includes("e")) nextW = Math.max(40, interaction.origW + dx);
-      if (h.includes("s")) nextH = Math.max(40, interaction.origH + dy);
-      if (h.includes("w")) {
-        const delta = Math.min(dx, interaction.origW - 40);
-        nextX = interaction.origX + delta;
-        nextW = interaction.origW - delta;
-      }
-      if (h.includes("n")) {
-        const delta = Math.min(dy, interaction.origH - 40);
-        nextY = interaction.origY + delta;
-        nextH = interaction.origH - delta;
-      }
+      const { origX, origY, origW, origH } = interaction;
+      // Pertambahan ukuran sesuai arah handle yang ditarik
+      const dW = h.includes("e") ? dx : h.includes("w") ? -dx : 0;
+      const dH = h.includes("s") ? dy : h.includes("n") ? -dy : 0;
+      // Ruang tersisa sampai tepi kanvas (hanya saat magnet aktif)
+      const maxW = !magnetEnabled ? Infinity : h.includes("w") ? origX + origW : dim.width - origX;
+      const maxH = !magnetEnabled ? Infinity : h.includes("n") ? origY + origH : dim.height - origY;
 
-      if (keepRatio && (h === "nw" || h === "ne" || h === "sw" || h === "se")) {
-        if (Math.abs(dx) >= Math.abs(dy)) {
-          nextH = Math.max(40, nextW / ratio);
-          if (h.includes("n")) nextY = interaction.origY + (interaction.origH - nextH);
-        } else {
-          nextW = Math.max(40, nextH * ratio);
-          if (h.includes("w")) nextX = interaction.origX + (interaction.origW - nextW);
-        }
+      let nextW: number;
+      let nextH: number;
+      if (keepRatio) {
+        // Satu faktor skala untuk lebar & tinggi supaya media tidak gepeng / terpotong
+        const byW = dW / origW;
+        const byH = dH / origH;
+        const grow = !dW && !h.match(/[ew]/) ? byH : !dH && !h.match(/[ns]/) ? byW : Math.abs(byW) >= Math.abs(byH) ? byW : byH;
+        let k = 1 + grow;
+        k = Math.min(k, maxW / origW, maxH / origH);
+        k = Math.max(k, 40 / origW, 40 / origH);
+        nextW = origW * k;
+        nextH = origH * k;
+      } else {
+        nextW = Math.max(40, Math.min(maxW, origW + dW));
+        nextH = Math.max(40, Math.min(maxH, origH + dH));
       }
-
-      if (magnetEnabled) {
-        if (nextX < 0) {
-          nextW += nextX;
-          nextX = 0;
-        }
-        if (nextY < 0) {
-          nextH += nextY;
-          nextY = 0;
-        }
-        if (nextX + nextW > dim.width) nextW = dim.width - nextX;
-        if (nextY + nextH > dim.height) nextH = dim.height - nextY;
-        nextW = Math.max(40, nextW);
-        nextH = Math.max(40, nextH);
-      }
+      const nextX = h.includes("w") ? origX + origW - nextW : origX;
+      const nextY = h.includes("n") ? origY + origH - nextH : origY;
 
       onUpdateLayer?.(interaction.id, {
         x: Math.round(nextX),
@@ -468,7 +452,9 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
               if (!layer.visible) return null;
               const isSelected = interactive && selectedLayerId === layer.id;
               const zIndex = 10 + index;
-              const layerScale = layer.scale || 1;
+              // Bubble chat ikut membesar/mengecil sesuai lebar kotaknya
+              const layerScale =
+                layer.kind === "chat" ? layer.width / Math.max(1, scene.chatTemplate.width) : layer.scale || 1;
 
               return (
                 <div
@@ -535,7 +521,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                               origY: layer.y,
                               origW: layer.width,
                               origH: layer.height,
-                              lockAspect: layer.lockAspect,
+                              lockAspect: layer.kind === "chat" || layer.lockAspect,
                             });
                           }}
                         />

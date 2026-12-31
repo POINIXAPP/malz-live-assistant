@@ -120,6 +120,7 @@ export async function clearUserChat(uid: string): Promise<void> {
   if (!db) return;
   await setDoc(doc(db, "users", uid, "chat", "state"), {
     messages: [],
+    clearedAt: Date.now(),
     updatedAt: Date.now(),
   });
 }
@@ -136,4 +137,35 @@ export function subscribeUserChats(
     }
     cb((snap.data().messages as ChatMessageItem[]) || []);
   });
+}
+
+/* ===== Chat TikTok LIVE (diambil oleh program bridge di PC streamer) ===== */
+export interface BridgeStatus {
+  state: "idle" | "connecting" | "connected" | "error";
+  message: string;
+  at: number;
+}
+
+export function subscribeLiveChat(
+  uid: string,
+  onConfig: (config: { username: string; enabled: boolean }) => void,
+  onStatus: (status: BridgeStatus | null) => void
+): () => void {
+  if (!db) return () => {};
+  const unsubConfig = onSnapshot(doc(db, "users", uid, "chat", "config"), (snap) => {
+    const data = snap.exists() ? snap.data() : {};
+    onConfig({ username: data.username || "", enabled: Boolean(data.enabled) });
+  });
+  const unsubStatus = onSnapshot(doc(db, "users", uid, "chat", "status"), (snap) => {
+    onStatus(snap.exists() ? (snap.data() as BridgeStatus) : null);
+  });
+  return () => {
+    unsubConfig();
+    unsubStatus();
+  };
+}
+
+export async function setLiveChatConfig(uid: string, username: string, enabled: boolean): Promise<void> {
+  if (!db) return;
+  await setDoc(doc(db, "users", uid, "chat", "config"), { username, enabled, updatedAt: Date.now() });
 }

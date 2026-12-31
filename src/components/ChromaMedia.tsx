@@ -54,6 +54,7 @@ export const ChromaMedia: React.FC<ChromaMediaProps> = ({
     const feather = smooth * maxDist;
 
     let rafId = 0;
+    let lastFrame = 0;
     let cancelled = false;
 
     const applyChroma = (width: number, height: number) => {
@@ -94,13 +95,22 @@ export const ChromaMedia: React.FC<ChromaMediaProps> = ({
       };
     }
 
-    const renderLoop = () => {
+    const renderLoop = (time: number) => {
       if (cancelled) return;
+      // Cukup 30 fps dan maksimal 960px agar PC tidak berat saat live
+      if (time - lastFrame < 32) {
+        rafId = requestAnimationFrame(renderLoop);
+        return;
+      }
+      lastFrame = time;
       const vid = videoRef.current;
       if (vid && vid.readyState >= 2 && vid.videoWidth > 0 && vid.videoHeight > 0) {
-        if (canvas.width !== vid.videoWidth || canvas.height !== vid.videoHeight) {
-          canvas.width = vid.videoWidth;
-          canvas.height = vid.videoHeight;
+        const k = Math.min(1, 960 / Math.max(vid.videoWidth, vid.videoHeight));
+        const w = Math.round(vid.videoWidth * k);
+        const h = Math.round(vid.videoHeight * k);
+        if (canvas.width !== w || canvas.height !== h) {
+          canvas.width = w;
+          canvas.height = h;
         }
         ctx.drawImage(vid, 0, 0, canvas.width, canvas.height);
         try {

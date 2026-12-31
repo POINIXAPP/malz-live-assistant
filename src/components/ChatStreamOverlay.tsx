@@ -62,8 +62,13 @@ export const ChatStreamOverlay: React.FC<ChatStreamOverlayProps> = ({
           >
             {elements.avatar.show && (
               <img
-                src={msg.avatarUrl}
+                src={msg.avatarUrl || SAMPLE_MSG.avatarUrl}
                 alt={msg.username}
+                referrerPolicy="no-referrer"
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = SAMPLE_MSG.avatarUrl;
+                }}
                 style={{
                   position: "absolute",
                   left: elements.avatar.x,
