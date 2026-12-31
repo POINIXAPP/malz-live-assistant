@@ -2,17 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CanvasStage } from "../components/CanvasStage";
 import { ChatBubbleBuilder } from "../components/ChatBubbleBuilder";
 import { ChatStreamOverlay } from "../components/ChatStreamOverlay";
+import { Icon, IconName } from "../components/Icons";
 import { OwnerPanelModal } from "../components/OwnerPanelModal";
 import { isFirebaseConfigured } from "../lib/firebase";
 import {
   clearUserChat,
-  deleteUserAsset,
   pushUserChat,
   saveUserScene,
   subscribeUserChats,
   subscribeUserScene,
-  uploadUserAsset,
 } from "../services/cloudService";
+import { uploadUserAsset } from "../services/mediaService";
 import {
   ChatMessageItem,
   EditorTab,
@@ -52,6 +52,7 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
   const channelRef = useRef<BroadcastChannel | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const saveTimerRef = useRef<number | null>(null);
+  const pendingSceneRef = useRef<SceneConfig | null>(null);
 
   const uid = userProfile?.uid || null;
   const isCloud = Boolean(uid && isFirebaseConfigured);
@@ -71,14 +72,74 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
   const [sourceModal, setSourceModal] = useState<null | "video" | "embed" | "text">(null);
   const [modalTitle, setModalTitle] = useState("");
   const [modalValue, setModalValue] = useState("");
+  const [cloudReady, setCloudReady] = useState(!isCloud);
+  const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
+
+  // Selalu berisi scene terbaru, juga setelah proses upload yang lama
+  const sceneRef = useRef(scene);
+  sceneRef.current = scene;
+
+  const applyScene = (next: SceneConfig) => {
+    sceneRef.current = next;
+    setScene(next);
+  };
+
+  const flushSave = () => {
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = null;
+    const pending = pendingSceneRef.current;
+    pendingSceneRef.current = null;
+    if (!pending || !uid) return;
+    saveUserScene(uid, pending)
+      .then(() => {
+        if (!pendingSceneRef.current) setSaveState("saved");
+      })
+      .catch((err) => {
+        setSaveState("error");
+        setStatusError(err instanceof Error ? err.message : "Gagal menyimpan ke cloud.");
+      });
+  };
+
+  // Cegah tab ditutup sebelum perubahan tersimpan
+  useEffect(() => {
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (saveState === "saved" || !isCloud) return;
+      flushSave();
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  });
 
   useEffect(() => {
     if (isCloud && uid) {
-      const unsubScene = subscribeUserScene(uid, scene.orientation, (cloudScene) => {
-        if (cloudScene) setScene(cloudScene);
-      });
+      const orientation = scene.orientation;
+      setCloudReady(false);
+      const unsubScene = subscribeUserScene(
+        uid,
+        orientation,
+        (cloudScene) => {
+          // Jangan timpa perubahan lokal yang belum terkirim
+          if (pendingSceneRef.current) return;
+          const next = cloudScene ?? createDefaultScene(orientation);
+          applyScene(next);
+          setCloudReady(true);
+          if (!cloudScene) {
+            saveUserScene(uid, next).catch((err) => {
+              setSaveState("error");
+              setStatusError(err.message);
+            });
+          }
+        },
+        (err) => {
+          setSaveState("error");
+          setStatusError(`Gagal membaca cloud: ${err.message}. Cek Firestore Rules.`);
+        }
+      );
       const unsubChat = subscribeUserChats(uid, setChats);
       return () => {
+        flushSave();
         unsubScene();
         unsubChat();
       };
@@ -100,17 +161,16 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
     };
   }, [isCloud, uid, scene.orientation]);
 
-  const commitScene = (next: SceneConfig) => {
+  const commitScene = (change: SceneConfig | ((current: SceneConfig) => SceneConfig)) => {
+    const next = typeof change === "function" ? change(sceneRef.current) : change;
     const normalized: SceneConfig = { ...next, version: 6 };
-    setScene(normalized);
+    applyScene(normalized);
 
     if (isCloud && uid) {
+      setSaveState("saving");
+      pendingSceneRef.current = normalized;
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = window.setTimeout(() => {
-        saveUserScene(uid, normalized).catch((err) =>
-          setStatusError(err instanceof Error ? err.message : "Gagal menyimpan ke Firebase.")
-        );
-      }, 150);
+      saveTimerRef.current = window.setTimeout(flushSave, 300);
       return;
     }
 
@@ -119,10 +179,10 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
   };
 
   const patchLayer = (id: string, patch: Partial<SceneLayer>) => {
-    commitScene({
-      ...scene,
-      layers: scene.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)),
-    });
+    commitScene((current) => ({
+      ...current,
+      layers: current.layers.map((l) => (l.id === id ? { ...l, ...patch } : l)),
+    }));
   };
 
   const selectedLayer = useMemo(
@@ -143,110 +203,112 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
     commitScene({ ...scene, layers: nextLayers });
   };
 
+  /** Ukuran awal layer mengikuti rasio asli media */
+  const fitSize = (w: number, h: number, max: number, fallback: [number, number]) => {
+    if (!w || !h) return { width: fallback[0], height: fallback[1] };
+    const k = Math.min(1, max / Math.max(w, h));
+    return { width: Math.round(w * k), height: Math.round(h * k) };
+  };
+
+  const addLayer = (layer: SceneLayer) => {
+    commitScene((current) => ({ ...current, layers: [...current.layers, layer] }));
+    setSelectedLayerId(layer.id);
+  };
+
+  const layerDefaults = {
+    scale: 1,
+    lockAspect: true,
+    opacity: 1,
+    visible: true,
+    locked: false,
+  };
+
   const handleUploadImages = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    let working = scene;
-    for (const file of files) {
+    const input = e.target;
+    for (const file of Array.from(input.files || [])) {
       try {
-        let src = "";
+        let src: string;
         let storagePath: string | undefined;
+        let size = { width: 380, height: 220 };
         if (isCloud && uid) {
           setUploadingText(`Mengupload ${file.name}...`);
-          const res = await uploadUserAsset(uid, file, "images");
+          const res = await uploadUserAsset(uid, file, "images", (p) =>
+            setUploadingText(`Mengupload ${file.name}... ${p}%`)
+          );
           src = res.url;
-          storagePath = res.storagePath;
+          storagePath = res.publicId;
+          size = fitSize(res.width, res.height, 600, [380, 220]);
         } else {
           src = await fileToOptimizedDataUrl(file, 1080, 0.85);
         }
-        const id = `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-        working = {
-          ...working,
-          layers: [
-            ...working.layers,
-            {
-              id,
-              kind: "image",
-              name: file.name,
-              src,
-              storagePath,
-              x: 90,
-              y: 280,
-              width: 380,
-              height: 220,
-              scale: 1,
-              lockAspect: true,
-              chromaKey: { enabled: false, color: "#00ff00", similarity: 0.35, smoothness: 0.12 },
-              opacity: 1,
-              visible: true,
-              locked: false,
-            },
-          ],
-        };
-        setSelectedLayerId(id);
+        addLayer({
+          ...layerDefaults,
+          ...size,
+          id: `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+          kind: "image",
+          name: file.name,
+          src,
+          storagePath,
+          x: 90,
+          y: 280,
+          chromaKey: { enabled: false, color: "#00ff00", similarity: 0.35, smoothness: 0.12 },
+        });
       } catch (err) {
         setStatusError(err instanceof Error ? err.message : "Gagal upload gambar.");
       } finally {
         setUploadingText(null);
       }
     }
-    commitScene(working);
-    e.target.value = "";
+    input.value = "";
   };
 
   const handleUploadVideoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const input = e.target;
+    const file = input.files?.[0];
     if (!file) return;
     const id = `vid_${Date.now()}`;
-    let src = "";
-    let storagePath: string | undefined;
-
     try {
+      let src: string;
+      let storagePath: string | undefined;
+      let size = { width: 640, height: 360 };
       if (isCloud && uid) {
         setUploadingText(`Mengupload video ${file.name}...`);
-        const res = await uploadUserAsset(uid, file, "videos");
+        const res = await uploadUserAsset(uid, file, "videos", (p) =>
+          setUploadingText(`Mengupload video ${file.name}... ${p}%`)
+        );
         src = res.url;
-        storagePath = res.storagePath;
+        storagePath = res.publicId;
+        size = fitSize(res.width, res.height, 720, [640, 360]);
       } else {
         await saveVideoBlob(id, file);
         src = `idb://${id}`;
       }
+      addLayer({
+        ...layerDefaults,
+        ...size,
+        id,
+        kind: "video",
+        name: file.name,
+        src,
+        storagePath,
+        loop: true,
+        muted: true,
+        volume: 1,
+        chromaKey: { enabled: false, color: "#00ff00", similarity: 0.35, smoothness: 0.12 },
+        x: 90,
+        y: 320,
+      });
     } catch (err) {
       setStatusError(err instanceof Error ? err.message : "Gagal menyimpan video.");
-      setUploadingText(null);
-      e.target.value = "";
-      return;
     } finally {
       setUploadingText(null);
+      input.value = "";
     }
+  };
 
-    commitScene({
-      ...scene,
-      layers: [
-        ...scene.layers,
-        {
-          id,
-          kind: "video",
-          name: file.name,
-          src,
-          storagePath,
-          loop: true,
-          muted: true,
-          volume: 1,
-          chromaKey: { enabled: false, color: "#00ff00", similarity: 0.35, smoothness: 0.12 },
-          x: 90,
-          y: 320,
-          width: 640,
-          height: 360,
-          scale: 1,
-          lockAspect: true,
-          opacity: 1,
-          visible: true,
-          locked: false,
-        },
-      ],
-    });
-    setSelectedLayerId(id);
-    e.target.value = "";
+  const handleBubbleUpload = async (file: File) => {
+    const res = await uploadUserAsset(uid!, file, "bubble");
+    return res.url;
   };
 
   const submitSourceModal = () => {
@@ -378,79 +440,112 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
     return "badge-kind";
   };
 
+  const syncLabel = !isCloud
+    ? "Mode Lokal"
+    : saveState === "error"
+      ? "Gagal tersimpan"
+      : !cloudReady
+        ? "Memuat cloud..."
+        : saveState === "saving"
+          ? "Menyimpan..."
+          : "Tersimpan di cloud";
+  const syncTone = !isCloud ? "offline" : saveState === "error" ? "error" : !cloudReady || saveState === "saving" ? "busy" : "ok";
+
+  const sourceButtons: { icon: IconName; label: string; run: () => void }[] = [
+    { icon: "globe", label: "Video URL", run: () => { setSourceModal("video"); setModalTitle("Video URL"); setModalValue("https://"); } },
+    { icon: "link", label: "Link/Embed", run: () => { setSourceModal("embed"); setModalTitle("Browser Link"); setModalValue(""); } },
+    { icon: "text", label: "Teks", run: () => { setSourceModal("text"); setModalTitle("Banner Teks"); setModalValue("LIVE NOW"); } },
+    {
+      icon: "chat",
+      label: "Live Chat",
+      run: () => {
+        commitScene((current) =>
+          current.layers.some((l) => l.kind === "chat")
+            ? current
+            : { ...current, layers: [...current.layers, DEFAULT_CHAT_LAYER] }
+        );
+        setSelectedLayerId(DEFAULT_CHAT_LAYER.id);
+      },
+    },
+  ];
+
   return (
     <div className="app-frame">
       <header className="global-header">
         <div className="brand-wrap">
           <img src="./assets/logo-mz-symbol.png" alt="MZ" className="brand-logo-img" />
           <div>
-            <div className="brand-title">MalzLiveAssistant</div>
+            <div className="brand-title">MalzLive<span>Assistant</span></div>
             <div className="brand-sub">
-              {userProfile ? `${userProfile.displayName} (${userProfile.role.toUpperCase()})` : "Local Mode"}
+              {userProfile ? `${userProfile.displayName} • ${userProfile.role.toUpperCase()}` : "Local Mode"}
             </div>
           </div>
         </div>
 
         <div className="mode-tabs">
           <button className={`mode-tab ${activeTab === "setup" ? "active" : ""}`} onClick={() => setActiveTab("setup")}>
-            Setup Live (OBS Mode)
+            <Icon name="live" /> Setup Live (OBS Mode)
           </button>
           <button className={`mode-tab ${activeTab === "chat" ? "active" : ""}`} onClick={() => setActiveTab("chat")}>
-            Editor Live Chat
+            <Icon name="chat" /> Editor Live Chat
           </button>
         </div>
 
         <div className="header-actions">
           <select
+            className="select"
             value={scene.orientation}
             onChange={(e) => {
               const nextOri = e.target.value as Orientation;
               setSelectedLayerId(null);
               if (isCloud) {
-                setScene(createDefaultScene(nextOri));
+                flushSave();
+                setCloudReady(false);
+                applyScene(createDefaultScene(nextOri));
               } else {
                 commitScene(loadScene(nextOri));
               }
             }}
-            style={{ background: "#120b24", color: "#f3e8ff", border: "1px solid rgba(168,85,247,0.35)", borderRadius: 7, padding: "6px 8px", fontSize: 12 }}
           >
             <option value="portrait">Portrait (1080×1920)</option>
             <option value="landscape">Landscape (1920×1080)</option>
           </select>
-          <button className={`btn ${magnetEnabled ? "btn-primary" : ""}`} onClick={() => setMagnetEnabled((m) => !m)}>
-            🧲 Magnet: {magnetEnabled ? "ON" : "OFF"}
+          <button className={`btn ${magnetEnabled ? "btn-toggle-on" : ""}`} onClick={() => setMagnetEnabled((m) => !m)}>
+            <Icon name="magnet" /> Magnet {magnetEnabled ? "ON" : "OFF"}
           </button>
-          <button className="btn" onClick={handleSimulateChat}>Simulasi Chat</button>
+          <button className="btn" onClick={handleSimulateChat}>
+            <Icon name="play" /> Simulasi Chat
+          </button>
           <button
             className="btn"
             onClick={() => {
-              if (isCloud && uid) clearUserChat(uid).catch(() => {});
+              if (isCloud && uid) clearUserChat(uid).catch((err) => setStatusError(err.message));
               else {
                 clearChatMessages(channelRef.current);
                 setChats([]);
               }
             }}
           >
-            Clear Chat
+            <Icon name="trash" /> Clear Chat
           </button>
           {userProfile?.role === "owner" && (
-            <button className="btn btn-primary" onClick={() => setShowOwnerPanel(true)}>
-              Kelola Akun
+            <button className="btn" onClick={() => setShowOwnerPanel(true)}>
+              <Icon name="users" /> Kelola Akun
             </button>
           )}
-          <a className="btn" href={activeRenderHref} target="_blank" rel="noreferrer">
-            Buka Render
+          <a className="btn btn-primary" href={activeRenderHref} target="_blank" rel="noreferrer">
+            <Icon name="rocket" /> Buka Render
           </a>
           {onLogout && (
-            <button className="btn btn-danger" onClick={onLogout}>
-              Logout
+            <button className="btn btn-danger" onClick={() => { flushSave(); onLogout(); }} title="Logout">
+              <Icon name="logout" /> Logout
             </button>
           )}
         </div>
       </header>
 
       {uploadingText && (
-        <div className="status-banner" style={{ background: "rgba(124,58,237,0.22)", borderColor: "#a855f7", color: "#f3e8ff" }}>
+        <div className="status-banner info">
           <span>{uploadingText}</span>
         </div>
       )}
@@ -459,19 +554,105 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
         <div className="status-banner">
           <span>{statusError}</span>
           <div style={{ display: "flex", gap: 6 }}>
-            <button className="btn btn-danger" onClick={() => { resetAllStorage(); window.location.reload(); }}>Reset Storage</button>
+            {!isCloud && (
+              <button className="btn btn-danger" onClick={() => { resetAllStorage(); window.location.reload(); }}>Reset Storage</button>
+            )}
             <button className="btn" onClick={() => setStatusError(null)}>Tutup</button>
           </div>
         </div>
       )}
 
       {activeTab === "setup" ? (
-        <div className="studio-body">
+        <div className={`studio-body ${cloudReady ? "" : "is-loading"}`}>
+          <aside className="studio-dock glass-card">
+            <div className="panel-title">
+              <Icon name="layers" /> Sources / Layers <small>atas → bawah</small>
+            </div>
+            <div className="source-grid">
+              <label className="btn btn-primary">
+                <Icon name="image" /> Gambar
+                <input type="file" accept="image/*,.jpg,.jpeg,.png,.webp" multiple hidden onChange={handleUploadImages} />
+              </label>
+              <label className="btn">
+                <Icon name="video" /> Video File
+                <input type="file" accept="video/mp4,video/webm" hidden onChange={handleUploadVideoFile} />
+              </label>
+              {sourceButtons.map((b) => (
+                <button key={b.label} className="btn" onClick={b.run}>
+                  <Icon name={b.icon} /> {b.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="layer-list">
+              {layersTopDown.length === 0 && <div className="hint">Belum ada source. Tambahkan lewat tombol di atas.</div>}
+              {layersTopDown.map(({ layer, idx }) => (
+                <div
+                  key={layer.id}
+                  className={`obs-layer-row ${selectedLayerId === layer.id ? "active" : ""}`}
+                  onClick={() => setSelectedLayerId(layer.id)}
+                >
+                  <div className="obs-layer-name" title={layer.name}>
+                    <span className={badgeClass(layer.kind)}>{layer.kind.toUpperCase()}</span>
+                    <span className="ellipsis">{layer.name}</span>
+                  </div>
+                  <div className="obs-controls" onClick={(e) => e.stopPropagation()}>
+                    <button type="button" className="icon-btn" title="Naikkan" disabled={idx === scene.layers.length - 1} onClick={() => moveLayerOrder(idx, "up")}><Icon name="up" size={12} /></button>
+                    <button type="button" className="icon-btn" title="Turunkan" disabled={idx === 0} onClick={() => moveLayerOrder(idx, "down")}><Icon name="down" size={12} /></button>
+                    <button type="button" className={`icon-btn ${!layer.visible ? "active" : ""}`} title="Tampil / sembunyi" onClick={() => patchLayer(layer.id, { visible: !layer.visible })}><Icon name={layer.visible ? "eye" : "eyeOff"} size={13} /></button>
+                    <button type="button" className={`icon-btn ${layer.locked ? "active" : ""}`} title="Kunci" onClick={() => patchLayer(layer.id, { locked: !layer.locked })}><Icon name={layer.locked ? "lock" : "unlock"} size={13} /></button>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      title="Hapus"
+                      onClick={() => {
+                        if (layer.kind === "video" && layer.src?.startsWith("idb://")) {
+                          deleteVideoBlob(layer.src.slice(6)).catch(() => {});
+                        }
+                        commitScene((current) => ({ ...current, layers: current.layers.filter((l) => l.id !== layer.id) }));
+                        if (selectedLayerId === layer.id) setSelectedLayerId(null);
+                      }}
+                    >
+                      <Icon name="close" size={13} />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="panel-title">
+              <Icon name="shield" /> Safe Zone Guide
+            </div>
+            <div className="safezone-card">
+              <div className="field">
+                <select
+                  value={scene.guides.platform}
+                  onChange={(e) => commitScene({ ...scene, guides: { ...scene.guides, platform: e.target.value as PlatformSafeZone } })}
+                >
+                  <option value="tiktok">TikTok LIVE</option>
+                  <option value="youtube">YouTube Live</option>
+                  <option value="both">TikTok + YouTube</option>
+                  <option value="none">Nonaktif</option>
+                </select>
+              </div>
+              <label className="check">
+                <input type="checkbox" checked={scene.guides.showFrameBorder} onChange={(e) => commitScene({ ...scene, guides: { ...scene.guides, showFrameBorder: e.target.checked } })} />
+                Bingkai Kanvas
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={scene.guides.showGrid} onChange={(e) => commitScene({ ...scene, guides: { ...scene.guides, showGrid: e.target.checked } })} />
+                Grid 3×3
+              </label>
+              <div className="legend-row"><span className="legend-swatch" style={{ background: "#dc2647" }} /> Area UI bawaan</div>
+              <div className="legend-row"><span className="legend-swatch" style={{ background: "#16a34a" }} /> Safe zone</div>
+            </div>
+          </aside>
+
           <main className="stage-pane glass-card">
             <CanvasStage
               scene={scene}
               selectedLayerId={selectedLayerId}
-              interactive
+              interactive={cloudReady}
               showGuides
               magnetEnabled={magnetEnabled}
               onSelectLayer={setSelectedLayerId}
@@ -480,112 +661,27 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
             />
           </main>
 
-          <section className="studio-dock glass-card">
-            <div className="dock-section">
-              <div className="dock-header">
-                <div className="section-title" style={{ margin: 0 }}>Sources / Layers (Atas → Bawah)</div>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <label className="btn btn-primary">
-                    + Gambar
-                    <input type="file" accept="image/*,.jpg,.jpeg,.png,.webp" multiple hidden onChange={handleUploadImages} />
-                  </label>
-                  <label className="btn">
-                    + Video File
-                    <input type="file" accept="video/mp4,video/webm" hidden onChange={handleUploadVideoFile} />
-                  </label>
-                  <button className="btn" onClick={() => { setSourceModal("video"); setModalTitle("Video URL"); setModalValue("https://"); }}>+ Video URL</button>
-                  <button className="btn" onClick={() => { setSourceModal("embed"); setModalTitle("Browser Link"); setModalValue(""); }}>+ Link/Embed</button>
-                  <button className="btn" onClick={() => { setSourceModal("text"); setModalTitle("Banner Teks"); setModalValue("LIVE NOW"); }}>+ Teks</button>
-                  <button
-                    className="btn"
-                    onClick={() => {
-                      if (!scene.layers.some((l) => l.kind === "chat")) {
-                        commitScene({ ...scene, layers: [...scene.layers, DEFAULT_CHAT_LAYER] });
-                      }
-                      setSelectedLayerId(DEFAULT_CHAT_LAYER.id);
-                    }}
-                  >
-                    + Live Chat
+          <aside className="studio-inspector glass-card">
+            <div className="panel-title"><Icon name="link" /> Link Browser Source</div>
+            {([
+              ["portrait", "Portrait • 1080×1920", portraitRenderUrl],
+              ["landscape", "Landscape • 1920×1080", landscapeRenderUrl],
+            ] as const).map(([key, label, url]) => (
+              <div className="field" key={key}>
+                <label>{label}</label>
+                <div className="link-box">
+                  <input value={url} readOnly onFocus={(e) => e.target.select()} />
+                  <button className="btn" onClick={() => copyLink(url, key)}>
+                    <Icon name="copy" size={13} /> {copiedKey === key ? "Copied" : "Copy"}
                   </button>
                 </div>
               </div>
+            ))}
 
-              {layersTopDown.map(({ layer, idx }) => (
-                <div
-                  key={layer.id}
-                  className={`obs-layer-row ${selectedLayerId === layer.id ? "active" : ""}`}
-                  onClick={() => setSelectedLayerId(layer.id)}
-                >
-                  <div className="obs-layer-name">
-                    <span className={badgeClass(layer.kind)}>{layer.kind.toUpperCase()}</span>
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis" }}>{layer.name}</span>
-                  </div>
-                  <div className="obs-controls" onClick={(e) => e.stopPropagation()}>
-                    <button type="button" className="icon-btn" disabled={idx === scene.layers.length - 1} onClick={() => moveLayerOrder(idx, "up")}>▲</button>
-                    <button type="button" className="icon-btn" disabled={idx === 0} onClick={() => moveLayerOrder(idx, "down")}>▼</button>
-                    <button type="button" className={`icon-btn ${!layer.visible ? "active" : ""}`} onClick={() => patchLayer(layer.id, { visible: !layer.visible })}>{layer.visible ? "👁" : "🚫"}</button>
-                    <button type="button" className={`icon-btn ${layer.locked ? "active" : ""}`} onClick={() => patchLayer(layer.id, { locked: !layer.locked })}>{layer.locked ? "🔒" : "🔓"}</button>
-                    <button
-                      type="button"
-                      className="icon-btn danger"
-                      onClick={() => {
-                        if (layer.storagePath) deleteUserAsset(layer.storagePath).catch(() => {});
-                        if (layer.kind === "video" && layer.src?.startsWith("idb://")) {
-                          deleteVideoBlob(layer.src.slice(6)).catch(() => {});
-                        }
-                        commitScene({ ...scene, layers: scene.layers.filter((l) => l.id !== layer.id) });
-                        if (selectedLayerId === layer.id) setSelectedLayerId(null);
-                      }}
-                    >
-                      ✕
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div className="dock-section">
-              <div className="section-title">Safe Zone Guide</div>
-              <div className="safezone-card">
-                <div className="field" style={{ marginBottom: 8 }}>
-                  <select
-                    value={scene.guides.platform}
-                    onChange={(e) => commitScene({ ...scene, guides: { ...scene.guides, platform: e.target.value as PlatformSafeZone } })}
-                  >
-                    <option value="tiktok">TikTok LIVE</option>
-                    <option value="youtube">YouTube Live</option>
-                    <option value="both">TikTok + YouTube</option>
-                    <option value="none">Nonaktif</option>
-                  </select>
-                </div>
-                <label style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 4 }}>
-                  <input type="checkbox" checked={scene.guides.showFrameBorder} onChange={(e) => commitScene({ ...scene, guides: { ...scene.guides, showFrameBorder: e.target.checked } })} />
-                  Bingkai Kanvas
-                </label>
-                <label style={{ display: "flex", gap: 6, alignItems: "center", marginBottom: 6 }}>
-                  <input type="checkbox" checked={scene.guides.showGrid} onChange={(e) => commitScene({ ...scene, guides: { ...scene.guides, showGrid: e.target.checked } })} />
-                  Grid 3×3
-                </label>
-              </div>
-            </div>
-          </section>
-
-          <aside className="studio-inspector glass-card">
-            <div className="section-title">Link Output Portrait (1080×1920)</div>
-            <div className="link-box" style={{ marginBottom: 10 }}>
-              <input value={portraitRenderUrl} readOnly />
-              <button className="btn" onClick={() => copyLink(portraitRenderUrl, "portrait")}>{copiedKey === "portrait" ? "Copied" : "Copy"}</button>
-            </div>
-            <div className="section-title">Link Output Landscape (1920×1080)</div>
-            <div className="link-box" style={{ marginBottom: 12 }}>
-              <input value={landscapeRenderUrl} readOnly />
-              <button className="btn" onClick={() => copyLink(landscapeRenderUrl, "landscape")}>{copiedKey === "landscape" ? "Copied" : "Copy"}</button>
-            </div>
-
-            <div className="section-title">Properti Source Terpilih</div>
+            <div className="panel-title"><Icon name="info" /> Properti Source Terpilih</div>
             {!selectedLayer ? (
-              <div style={{ fontSize: 12, color: "#c4b5fd" }}>
-                Klik layer di kanvas. Aktifkan Magnet agar media otomatis menempel di tepi / tengah dan tidak keluar kanvas.
+              <div className="hint">
+                Klik layer di kanvas atau di daftar Sources untuk mengatur posisi, ukuran, atau opacity.
               </div>
             ) : (
               <>
@@ -622,6 +718,7 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
               template={scene.chatTemplate}
               onChange={(nextTemplate) => commitScene({ ...scene, chatTemplate: nextTemplate })}
               onError={(msg) => setStatusError(msg)}
+              onUploadImage={isCloud ? handleBubbleUpload : undefined}
             />
           </aside>
           <main className="chat-editor-preview glass-card">
@@ -668,8 +765,8 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
       )}
 
       <footer className="app-footer">
-        <span>MalzLiveAssistant • Cloud Sync: {isCloud ? "Firebase Active" : "Local Mode"}</span>
-        <span>Magnet Snap-to-Edge aktif • Drag handle untuk resize</span>
+        <span className={`sync-pill ${syncTone}`}>{syncLabel}</span>
+        <span>Save Once. Stream Anywhere.</span>
       </footer>
     </div>
   );

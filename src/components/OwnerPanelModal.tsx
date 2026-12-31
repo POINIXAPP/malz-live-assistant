@@ -30,7 +30,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({ onClose }) => 
     setCreating(true);
     try {
       const p = await createStreamerAccount(displayName, email, password);
-      setMsg(`Akun ${p.email} berhasil dibuat dengan storage terpisah!`);
+      setMsg(`Akun ${p.email} berhasil dibuat!`);
       setDisplayName("");
       setEmail("");
       setPassword("");
@@ -63,7 +63,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({ onClose }) => 
               Owner Panel — Kelola Akun Streamer
             </div>
             <div style={{ fontSize: 12, color: "#c4b5fd" }}>
-              Setiap streamer punya folder Firebase Storage & Firestore terpisah.
+              Setiap streamer punya data scene dan folder media terpisah.
             </div>
           </div>
           <button className="btn" onClick={onClose}>

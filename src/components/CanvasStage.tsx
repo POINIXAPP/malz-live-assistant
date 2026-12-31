@@ -136,7 +136,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
   const dim = ORIENTATION_DIMENSIONS[scene.orientation];
   const safeZones = showGuides ? getSafeZones(scene.orientation, scene.guides.platform) : [];
-  const scale = showGuides ? Math.max(0.1, fitScale * zoomMultiplier) : fitScale;
+  const scale = showGuides ? Math.max(0.05, fitScale * zoomMultiplier) : fitScale;
 
   useEffect(() => {
     const updateScale = () => {
@@ -145,7 +145,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       const pad = showGuides ? 56 : 0;
       const sx = (rect.width - pad) / dim.width;
       const sy = (rect.height - pad) / dim.height;
-      setFitScale(Math.max(0.1, Math.min(sx, sy, 1)));
+      // Editor maksimal 100%, output live boleh membesar mengikuti ukuran source
+      setFitScale(Math.max(0.05, showGuides ? Math.min(sx, sy, 1) : Math.min(sx, sy)));
     };
     updateScale();
     const ro = new ResizeObserver(updateScale);
@@ -391,15 +392,14 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 top: -24,
                 left: 0,
                 right: 0,
-                display: "flex",
-                justifyContent: "space-between",
+                textAlign: "center",
+                whiteSpace: "nowrap",
                 fontSize: 11,
                 color: "#d8b4fe",
                 pointerEvents: "none",
               }}
             >
-              <span>{scene.orientation === "portrait" ? "PORTRAIT FRAME" : "LANDSCAPE FRAME"} ({dim.width}×{dim.height})</span>
-              <span>Magnet: {magnetEnabled ? "ON" : "OFF"} • SafeZone: {scene.guides.platform.toUpperCase()}</span>
+              {dim.width}×{dim.height}
             </div>
           )}
 

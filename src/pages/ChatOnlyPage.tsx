@@ -21,10 +21,12 @@ export const ChatOnlyPage: React.FC = () => {
   const [chats, setChats] = useState<ChatMessageItem[]>(() => (uid ? [] : loadChats()));
 
   useEffect(() => {
+    document.documentElement.classList.add("render-mode");
     document.body.classList.add("render-mode");
     const onHash = () => setUid(getUidFromHash());
     window.addEventListener("hashchange", onHash);
     return () => {
+      document.documentElement.classList.remove("render-mode");
       document.body.classList.remove("render-mode");
       window.removeEventListener("hashchange", onHash);
     };
@@ -67,7 +69,7 @@ export const ChatOnlyPage: React.FC = () => {
 
   return (
     <div style={{ padding: 12, background: "transparent", overflow: "hidden" }}>
-      <ChatStreamOverlay template={scene.chatTemplate} messages={chats} />
+      <ChatStreamOverlay template={scene.chatTemplate} messages={chats} showSample={false} />
     </div>
   );
 };

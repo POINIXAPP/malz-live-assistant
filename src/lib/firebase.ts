@@ -1,7 +1,6 @@
 import { getApp, getApps, initializeApp, deleteApp } from "firebase/app";
 import { createUserWithEmailAndPassword, getAuth, signOut } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
-import { getStorage } from "firebase/storage";
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -17,7 +16,6 @@ export const OWNER_EMAIL = (import.meta.env.VITE_OWNER_EMAIL || "").trim().toLow
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey &&
     firebaseConfig.projectId &&
-    firebaseConfig.storageBucket &&
     firebaseConfig.appId
 );
 
@@ -29,7 +27,6 @@ export const app = isFirebaseConfigured
 
 export const auth = app ? getAuth(app) : null;
 export const db = app ? getFirestore(app) : null;
-export const storage = app ? getStorage(app) : null;
 
 /**
  * Membuat akun Streamer baru dari panel Owner TANPA me-logout sesi Owner saat ini.

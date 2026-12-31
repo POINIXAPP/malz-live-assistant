@@ -27,10 +27,18 @@ export const RenderPage: React.FC = () => {
   const [chats, setChats] = useState<ChatMessageItem[]>(() =>
     params.uid ? [] : loadChats()
   );
+  const [ready, setReady] = useState(() => !params.uid);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  // Tambahkan &debug=1 di ujung link untuk melihat status sinkronisasi
+  const debug = window.location.hash.includes("debug=1");
 
   useEffect(() => {
+    document.documentElement.classList.add("render-mode");
     document.body.classList.add("render-mode");
-    return () => document.body.classList.remove("render-mode");
+    return () => {
+      document.documentElement.classList.remove("render-mode");
+      document.body.classList.remove("render-mode");
+    };
   }, []);
 
   useEffect(() => {
@@ -42,9 +50,17 @@ export const RenderPage: React.FC = () => {
   useEffect(() => {
     // Mode Cloud (Firebase) untuk TikTok LIVE Studio / OBS lintas browser
     if (params.uid && isFirebaseConfigured) {
-      const unsubScene = subscribeUserScene(params.uid, params.orientation, (cloudScene) => {
-        if (cloudScene) setScene(cloudScene);
-      });
+      setReady(false);
+      const unsubScene = subscribeUserScene(
+        params.uid,
+        params.orientation,
+        (cloudScene) => {
+          setSyncError(cloudScene ? null : "Scene belum ada di cloud. Buka editor lalu tunggu status Tersimpan.");
+          setScene(cloudScene ?? createDefaultScene(params.orientation));
+          setReady(true);
+        },
+        (err) => setSyncError(err.message)
+      );
       const unsubChat = subscribeUserChats(params.uid, setChats);
       return () => {
         unsubScene();
@@ -85,13 +101,18 @@ export const RenderPage: React.FC = () => {
 
   return (
     <div style={{ width: "100vw", height: "100vh", background: "transparent", overflow: "hidden" }}>
-      <CanvasStage
+      {debug && (
+        <div className="render-debug">
+          {syncError ?? (ready ? `Tersambung • ${scene.layers.length} layer • ${window.innerWidth}×${window.innerHeight}` : "Memuat...")}
+        </div>
+      )}
+      {ready && <CanvasStage
         scene={scene}
         selectedLayerId={null}
         interactive={false}
         showGuides={false}
-        renderChatOverlay={() => <ChatStreamOverlay template={scene.chatTemplate} messages={chats} />}
-      />
+        renderChatOverlay={() => <ChatStreamOverlay template={scene.chatTemplate} messages={chats} showSample={false} />}
+      />}
     </div>
   );
 };

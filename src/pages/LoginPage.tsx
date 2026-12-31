@@ -27,35 +27,10 @@ export const LoginPage: React.FC = () => {
   };
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "grid",
-        placeItems: "center",
-        padding: 24,
-        background:
-          "radial-gradient(circle at top, rgba(124,58,237,0.22), transparent 55%), #090612",
-      }}
-    >
-      <div
-        className="glass-card"
-        style={{ width: "100%", maxWidth: 420, padding: 28, borderRadius: 16 }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
-          <img
-            src="./assets/logo-mz-symbol.png"
-            alt="MZ"
-            style={{ width: 42, height: 42, borderRadius: 10 }}
-          />
-          <div>
-            <div style={{ fontSize: 18, fontWeight: 800, color: "#f5f3ff" }}>
-              MalzLiveAssistant
-            </div>
-            <div style={{ fontSize: 12, color: "#c4b5fd" }}>
-              Masuk dengan akun Owner / Streamer
-            </div>
-          </div>
-        </div>
+    <div className="login-screen">
+      <div className="glass-card login-card">
+        <img src="./assets/logo-wordmark.png" alt="MalzLiveAssistant" className="login-logo" />
+        <div className="login-sub">Masuk dengan akun Owner / Streamer</div>
 
         {!isFirebaseConfigured && (
           <div className="status-banner" style={{ marginBottom: 14 }}>

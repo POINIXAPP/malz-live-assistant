@@ -5,6 +5,8 @@ interface ChatStreamOverlayProps {
   template: ChatBubbleTemplate;
   messages: ChatMessageItem[];
   maxVisibleOverride?: number;
+  /** Contoh chat hanya untuk editor, tidak boleh tayang di live */
+  showSample?: boolean;
 }
 
 const SAMPLE_MSG: ChatMessageItem = {
@@ -24,9 +26,10 @@ export const ChatStreamOverlay: React.FC<ChatStreamOverlayProps> = ({
   template,
   messages,
   maxVisibleOverride,
+  showSample = true,
 }) => {
   const limit = maxVisibleOverride ?? template.maxVisible;
-  const list = messages.length > 0 ? messages.slice(-limit) : [SAMPLE_MSG];
+  const list = messages.length > 0 ? messages.slice(-limit) : showSample ? [SAMPLE_MSG] : [];
   const { elements } = template;
 
   return (

@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner() {
+      return request.auth != null &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner';
+    }
+
+    match /users/{userId} {
+      allow read: if request.auth != null && (request.auth.uid == userId || isOwner());
+      // Teman hanya bisa membuat profil "streamer" untuk dirinya sendiri
+      allow create: if request.auth != null && (
+        (request.auth.uid == userId && (
+          request.resource.data.role == 'streamer' ||
+          request.auth.token.email == 'GANTI_DENGAN_EMAIL_OWNER@gmail.com'
+        )) || isOwner()
+      );
+      allow update, delete: if isOwner();
+
+      // Publik untuk dibaca supaya link render jalan di TikTok LIVE Studio
+      match /scenes/{docId} {
+        allow read: if true;
+        allow write: if request.auth != null && (request.auth.uid == userId || isOwner());
+      }
+      match /chat/{docId} {
+        allow read: if true;
+        allow write: if request.auth != null && (request.auth.uid == userId || isOwner());
+      }
+    }
+  }
+}

@@ -99,6 +99,60 @@ export function setActiveOrientation(orientation: Orientation): void {
   } catch {}
 }
 
+export function normalizeScene(parsed: any, target: Orientation): SceneConfig {
+  const baseDefault = createDefaultScene(target);
+  const layers: SceneLayer[] = Array.isArray(parsed.layers)
+    ? parsed.layers.map((l: any, idx: number) => ({
+        id: l.id || `layer_${idx}`,
+        kind: ["image", "video", "embed", "text", "chat"].includes(l.kind) ? l.kind : "image",
+        name: l.name || `Layer ${idx + 1}`,
+        src: l.src,
+        storagePath: l.storagePath,
+        url: l.url,
+        text: l.text,
+        textColor: l.textColor || "#ffffff",
+        textSize: Number(l.textSize) || 36,
+        loop: l.loop ?? true,
+        muted: l.muted ?? true,
+        volume: typeof l.volume === "number" ? Math.max(0, Math.min(1, l.volume)) : 1,
+        chromaKey: l.chromaKey
+          ? {
+              enabled: Boolean(l.chromaKey.enabled),
+              color: l.chromaKey.color || "#00ff00",
+              similarity: typeof l.chromaKey.similarity === "number" ? l.chromaKey.similarity : 0.35,
+              smoothness: typeof l.chromaKey.smoothness === "number" ? l.chromaKey.smoothness : 0.12,
+            }
+          : { enabled: false, color: "#00ff00", similarity: 0.35, smoothness: 0.12 },
+        x: Number(l.x) || 0,
+        y: Number(l.y) || 0,
+        width: Number(l.width) || 400,
+        height: Number(l.height) || 240,
+        scale: typeof l.scale === "number" && l.scale > 0 ? l.scale : 1,
+        lockAspect: typeof l.lockAspect === "boolean" ? l.lockAspect : l.kind === "image" || l.kind === "video",
+        opacity: typeof l.opacity === "number" ? l.opacity : 1,
+        visible: typeof l.visible === "boolean" ? l.visible : true,
+        locked: Boolean(l.locked),
+      }))
+    : [];
+
+  return {
+    ...baseDefault,
+    ...parsed,
+    orientation: target,
+    version: 6,
+    layers,
+    guides: { ...baseDefault.guides, ...parsed.guides },
+    chatTemplate: {
+      ...baseDefault.chatTemplate,
+      ...parsed.chatTemplate,
+      elements: {
+        ...baseDefault.chatTemplate.elements,
+        ...parsed.chatTemplate?.elements,
+      },
+    },
+  };
+}
+
 export function loadScene(orientation?: Orientation): SceneConfig {
   const target: Orientation = orientation || getActiveOrientation();
   const baseDefault = createDefaultScene(target);
@@ -114,59 +168,7 @@ export function loadScene(orientation?: Orientation): SceneConfig {
     if (!raw) return baseDefault;
     const parsed = JSON.parse(raw) as any;
 
-    const layers: SceneLayer[] = Array.isArray(parsed.layers)
-      ? parsed.layers.map((l: any, idx: number) => ({
-          id: l.id || `layer_${idx}`,
-          kind: ["image", "video", "embed", "text", "chat"].includes(l.kind) ? l.kind : "image",
-          name: l.name || `Layer ${idx + 1}`,
-          src: l.src,
-          url: l.url,
-          text: l.text,
-          textColor: l.textColor || "#ffffff",
-          textSize: Number(l.textSize) || 36,
-          loop: l.loop ?? true,
-          muted: l.muted ?? true,
-          volume: typeof l.volume === "number" ? Math.max(0, Math.min(1, l.volume)) : 1,
-          chromaKey: l.chromaKey
-            ? {
-                enabled: Boolean(l.chromaKey.enabled),
-                color: l.chromaKey.color || "#00ff00",
-                similarity: typeof l.chromaKey.similarity === "number" ? l.chromaKey.similarity : 0.35,
-                smoothness: typeof l.chromaKey.smoothness === "number" ? l.chromaKey.smoothness : 0.12,
-              }
-            : { enabled: false, color: "#00ff00", similarity: 0.35, smoothness: 0.12 },
-          x: Number(l.x) || 0,
-          y: Number(l.y) || 0,
-          width: Number(l.width) || 400,
-          height: Number(l.height) || 240,
-          scale: typeof l.scale === "number" && l.scale > 0 ? l.scale : 1,
-          lockAspect: typeof l.lockAspect === "boolean" ? l.lockAspect : l.kind === "image" || l.kind === "video",
-          opacity: typeof l.opacity === "number" ? l.opacity : 1,
-          visible: typeof l.visible === "boolean" ? l.visible : true,
-          locked: Boolean(l.locked),
-        }))
-      : [];
-
-    if (!layers.some((l) => l.kind === "chat")) {
-      layers.push(DEFAULT_CHAT_LAYER);
-    }
-
-    return {
-      ...baseDefault,
-      ...parsed,
-      orientation: target,
-      version: 6,
-      layers,
-      guides: { ...baseDefault.guides, ...parsed.guides },
-      chatTemplate: {
-        ...baseDefault.chatTemplate,
-        ...parsed.chatTemplate,
-        elements: {
-          ...baseDefault.chatTemplate.elements,
-          ...parsed.chatTemplate?.elements,
-        },
-      },
-    };
+    return normalizeScene(parsed, target);
   } catch {
     return baseDefault;
   }

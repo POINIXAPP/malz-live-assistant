@@ -6,6 +6,8 @@ interface ChatBubbleBuilderProps {
   template: ChatBubbleTemplate;
   onChange: (next: ChatBubbleTemplate) => void;
   onError?: (msg: string) => void;
+  /** Mode cloud: upload gambar dan kembalikan link-nya */
+  onUploadImage?: (file: File) => Promise<string>;
 }
 
 const SAMPLE_AVATAR =
@@ -18,6 +20,7 @@ export const ChatBubbleBuilder: React.FC<ChatBubbleBuilderProps> = ({
   template,
   onChange,
   onError,
+  onUploadImage,
 }) => {
   const [selectedKey, setSelectedKey] = useState<ChatElementKey>("nickname");
   const [dragKey, setDragKey] = useState<ChatElementKey | null>(null);
@@ -66,8 +69,10 @@ export const ChatBubbleBuilder: React.FC<ChatBubbleBuilderProps> = ({
     if (!file) return;
     setUploading(true);
     try {
-      const dataUrl = await fileToOptimizedDataUrl(file, 900, 0.85);
-      onChange({ ...template, backgroundType: "image", backgroundUrl: dataUrl });
+      const url = onUploadImage
+        ? await onUploadImage(file)
+        : await fileToOptimizedDataUrl(file, 900, 0.85);
+      onChange({ ...template, backgroundType: "image", backgroundUrl: url });
     } catch (err) {
       onError?.(err instanceof Error ? err.message : "Gagal memuat gambar background bubble.");
     } finally {
