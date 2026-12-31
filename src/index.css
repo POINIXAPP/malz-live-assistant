@@ -582,3 +582,7 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--violet); }
 
 .row-2 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .field input, .field select, .field textarea { width: 100%; min-width: 0; }
+
+/* Sudut dekorasi tidak boleh keluar panel (memicu scrollbar) */
+.glass-card::before { top: 0; left: 0; }
+.glass-card::after { right: 0; bottom: 0; }

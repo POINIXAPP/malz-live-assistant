@@ -8,13 +8,9 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if request.auth != null && (request.auth.uid == userId || isOwner());
-      // Teman hanya bisa membuat profil "streamer" untuk dirinya sendiri
-      allow create: if request.auth != null && (
-        (request.auth.uid == userId && (
-          request.resource.data.role == 'streamer' ||
-          request.auth.token.email == 'GANTI_DENGAN_EMAIL_OWNER@gmail.com'
-        )) || isOwner()
-      );
+      // Akun baru otomatis "streamer". Role "owner" diset manual di Firebase Console.
+      allow create: if isOwner() || (request.auth != null &&
+        request.auth.uid == userId && request.resource.data.role == 'streamer');
       allow update, delete: if isOwner();
 
       // Publik untuk dibaca supaya link render jalan di TikTok LIVE Studio

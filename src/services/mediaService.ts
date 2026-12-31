@@ -67,7 +67,11 @@ export function uploadUserAsset(
           height: body.height || 0,
         });
       } else {
-        reject(new Error(`Upload ditolak Cloudinary: ${body?.error?.message || xhr.status}`));
+        const reason: string = body?.error?.message || String(xhr.status);
+        const hint = /api.?key|preset/i.test(reason)
+          ? ` — Cek: preset "${UPLOAD_PRESET}" harus Unsigned di cloud "${CLOUD_NAME}".`
+          : "";
+        reject(new Error(`Upload ditolak Cloudinary: ${reason}${hint}`));
       }
     };
     xhr.send(form);

@@ -142,7 +142,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     const updateScale = () => {
       if (!viewportRef.current) return;
       const rect = viewportRef.current.getBoundingClientRect();
-      const pad = showGuides ? 56 : 0;
+      const pad = showGuides ? 66 : 0;
       const sx = (rect.width - pad) / dim.width;
       const sy = (rect.height - pad) / dim.height;
       // Editor maksimal 100%, output live boleh membesar mengikuti ukuran source
