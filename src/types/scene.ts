@@ -3,34 +3,44 @@ export type PlatformSafeZone = "none" | "tiktok" | "youtube" | "both";
 export type EditorTab = "setup" | "chat";
 export type ChatElementKey = "avatar" | "badge" | "nickname" | "message";
 export type LayerKind = "image" | "video" | "embed" | "text" | "chat";
-
 export type ResizeHandle = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w";
+export type UserRole = "owner" | "streamer";
+
+export interface UserProfile {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  active: boolean;
+  createdAt: number;
+}
 
 export interface ChromaKeyConfig {
   enabled: boolean;
-  color: string; // hex e.g. "#00ff00"
-  similarity: number; // 0..1
-  smoothness: number; // 0..1
+  color: string;
+  similarity: number;
+  smoothness: number;
 }
 
 export interface SceneLayer {
   id: string;
   kind: LayerKind;
   name: string;
-  src?: string; // image / video
-  url?: string; // embed iframe url
-  text?: string; // text source
+  src?: string;
+  storagePath?: string; // Path di Firebase Storage: users/{uid}/...
+  url?: string;
+  text?: string;
   textColor?: string;
   textSize?: number;
   loop?: boolean;
   muted?: boolean;
-  volume?: number; // 0..1
+  volume?: number;
   chromaKey?: ChromaKeyConfig;
   x: number;
   y: number;
   width: number;
   height: number;
-  scale: number; // skala tambahan ala editing (default 1)
+  scale: number;
   lockAspect: boolean;
   opacity: number;
   visible: boolean;

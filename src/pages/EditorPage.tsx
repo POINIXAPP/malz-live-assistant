@@ -2,6 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CanvasStage } from "../components/CanvasStage";
 import { ChatBubbleBuilder } from "../components/ChatBubbleBuilder";
 import { ChatStreamOverlay } from "../components/ChatStreamOverlay";
+import { OwnerPanelModal } from "../components/OwnerPanelModal";
+import { isFirebaseConfigured } from "../lib/firebase";
+import {
+  clearUserChat,
+  deleteUserAsset,
+  pushUserChat,
+  saveUserScene,
+  subscribeUserChats,
+  subscribeUserScene,
+  uploadUserAsset,
+} from "../services/cloudService";
 import {
   ChatMessageItem,
   EditorTab,
@@ -10,9 +21,11 @@ import {
   SceneConfig,
   SceneLayer,
   SyncMessage,
+  UserProfile,
 } from "../types/scene";
 import {
   clearChatMessages,
+  createDefaultScene,
   createSyncChannel,
   DEFAULT_CHAT_LAYER,
   fileToOptimizedDataUrl,
@@ -30,22 +43,47 @@ const DUMMY_USERS = [
   { username: "Nadia_Grt", badge: "VIP", text: "Komentar panjang nih buat ngetes wrap bubble di canvas live." },
 ];
 
-export const EditorPage: React.FC = () => {
+interface EditorPageProps {
+  userProfile?: UserProfile;
+  onLogout?: () => void;
+}
+
+export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout }) => {
   const channelRef = useRef<BroadcastChannel | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+
+  const uid = userProfile?.uid || null;
+  const isCloud = Boolean(uid && isFirebaseConfigured);
 
   const [activeTab, setActiveTab] = useState<EditorTab>("setup");
-  const [scene, setScene] = useState<SceneConfig>(() => loadScene());
-  const [chats, setChats] = useState<ChatMessageItem[]>(() => loadChats());
+  const [scene, setScene] = useState<SceneConfig>(() =>
+    isCloud ? createDefaultScene("portrait") : loadScene()
+  );
+  const [chats, setChats] = useState<ChatMessageItem[]>(() => (isCloud ? [] : loadChats()));
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [simIndex, setSimIndex] = useState(0);
   const [copiedKey, setCopiedKey] = useState<"portrait" | "landscape" | "chat" | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [uploadingText, setUploadingText] = useState<string | null>(null);
+  const [magnetEnabled, setMagnetEnabled] = useState(true);
+  const [showOwnerPanel, setShowOwnerPanel] = useState(false);
   const [sourceModal, setSourceModal] = useState<null | "video" | "embed" | "text">(null);
   const [modalTitle, setModalTitle] = useState("");
   const [modalValue, setModalValue] = useState("");
 
   useEffect(() => {
+    if (isCloud && uid) {
+      const unsubScene = subscribeUserScene(uid, scene.orientation, (cloudScene) => {
+        if (cloudScene) setScene(cloudScene);
+      });
+      const unsubChat = subscribeUserChats(uid, setChats);
+      return () => {
+        unsubScene();
+        unsubChat();
+      };
+    }
+
     const ch = createSyncChannel();
     channelRef.current = ch;
     if (!ch) return;
@@ -60,11 +98,22 @@ export const EditorPage: React.FC = () => {
       ch.removeEventListener("message", onMsg);
       ch.close();
     };
-  }, []);
+  }, [isCloud, uid, scene.orientation]);
 
   const commitScene = (next: SceneConfig) => {
     const normalized: SceneConfig = { ...next, version: 6 };
     setScene(normalized);
+
+    if (isCloud && uid) {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = window.setTimeout(() => {
+        saveUserScene(uid, normalized).catch((err) =>
+          setStatusError(err instanceof Error ? err.message : "Gagal menyimpan ke Firebase.")
+        );
+      }, 150);
+      return;
+    }
+
     const res = saveScene(normalized, channelRef.current);
     setStatusError(!res.ok && res.error ? res.error : null);
   };
@@ -99,7 +148,16 @@ export const EditorPage: React.FC = () => {
     let working = scene;
     for (const file of files) {
       try {
-        const src = await fileToOptimizedDataUrl(file, 1080, 0.85);
+        let src = "";
+        let storagePath: string | undefined;
+        if (isCloud && uid) {
+          setUploadingText(`Mengupload ${file.name}...`);
+          const res = await uploadUserAsset(uid, file, "images");
+          src = res.url;
+          storagePath = res.storagePath;
+        } else {
+          src = await fileToOptimizedDataUrl(file, 1080, 0.85);
+        }
         const id = `img_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
         working = {
           ...working,
@@ -110,6 +168,7 @@ export const EditorPage: React.FC = () => {
               kind: "image",
               name: file.name,
               src,
+              storagePath,
               x: 90,
               y: 280,
               width: 380,
@@ -126,6 +185,8 @@ export const EditorPage: React.FC = () => {
         setSelectedLayerId(id);
       } catch (err) {
         setStatusError(err instanceof Error ? err.message : "Gagal upload gambar.");
+      } finally {
+        setUploadingText(null);
       }
     }
     commitScene(working);
@@ -136,13 +197,28 @@ export const EditorPage: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     const id = `vid_${Date.now()}`;
+    let src = "";
+    let storagePath: string | undefined;
+
     try {
-      await saveVideoBlob(id, file);
+      if (isCloud && uid) {
+        setUploadingText(`Mengupload video ${file.name}...`);
+        const res = await uploadUserAsset(uid, file, "videos");
+        src = res.url;
+        storagePath = res.storagePath;
+      } else {
+        await saveVideoBlob(id, file);
+        src = `idb://${id}`;
+      }
     } catch (err) {
-      setStatusError(err instanceof Error ? err.message : "Gagal menyimpan video ke IndexedDB.");
+      setStatusError(err instanceof Error ? err.message : "Gagal menyimpan video.");
+      setUploadingText(null);
       e.target.value = "";
       return;
+    } finally {
+      setUploadingText(null);
     }
+
     commitScene({
       ...scene,
       layers: [
@@ -151,7 +227,8 @@ export const EditorPage: React.FC = () => {
           id,
           kind: "video",
           name: file.name,
-          src: `idb://${id}`,
+          src,
+          storagePath,
           loop: true,
           muted: true,
           volume: 1,
@@ -272,14 +349,19 @@ export const EditorPage: React.FC = () => {
         ),
       createdAt: Date.now(),
     };
-    setChats(pushChatMessage(item, 30, channelRef.current));
+    if (isCloud && uid) {
+      pushUserChat(uid, item).catch(() => {});
+    } else {
+      setChats(pushChatMessage(item, 30, channelRef.current));
+    }
   };
 
   const baseUrl = `${window.location.origin}${window.location.pathname}`;
-  const portraitRenderUrl = `${baseUrl}#/render/portrait`;
-  const landscapeRenderUrl = `${baseUrl}#/render/landscape`;
-  const activeRenderHref = `#/render/${scene.orientation}`;
-  const chatUrl = `${baseUrl}#/chat`;
+  const uidQuery = uid ? `?uid=${uid}` : "";
+  const portraitRenderUrl = `${baseUrl}#/render/portrait${uidQuery}`;
+  const landscapeRenderUrl = `${baseUrl}#/render/landscape${uidQuery}`;
+  const activeRenderHref = `#/render/${scene.orientation}${uidQuery}`;
+  const chatUrl = `${baseUrl}#/chat${uidQuery}`;
 
   const copyLink = async (url: string, key: "portrait" | "landscape" | "chat") => {
     try {
@@ -303,7 +385,9 @@ export const EditorPage: React.FC = () => {
           <img src="./assets/logo-mz-symbol.png" alt="MZ" className="brand-logo-img" />
           <div>
             <div className="brand-title">MalzLiveAssistant</div>
-            <div className="brand-sub">Save Once. Stream Anywhere.</div>
+            <div className="brand-sub">
+              {userProfile ? `${userProfile.displayName} (${userProfile.role.toUpperCase()})` : "Local Mode"}
+            </div>
           </div>
         </div>
 
@@ -321,67 +405,55 @@ export const EditorPage: React.FC = () => {
             value={scene.orientation}
             onChange={(e) => {
               const nextOri = e.target.value as Orientation;
-              const nextScene = loadScene(nextOri);
               setSelectedLayerId(null);
-              commitScene(nextScene);
+              if (isCloud) {
+                setScene(createDefaultScene(nextOri));
+              } else {
+                commitScene(loadScene(nextOri));
+              }
             }}
             style={{ background: "#120b24", color: "#f3e8ff", border: "1px solid rgba(168,85,247,0.35)", borderRadius: 7, padding: "6px 8px", fontSize: 12 }}
           >
             <option value="portrait">Portrait (1080×1920)</option>
             <option value="landscape">Landscape (1920×1080)</option>
           </select>
+          <button className={`btn ${magnetEnabled ? "btn-primary" : ""}`} onClick={() => setMagnetEnabled((m) => !m)}>
+            🧲 Magnet: {magnetEnabled ? "ON" : "OFF"}
+          </button>
           <button className="btn" onClick={handleSimulateChat}>Simulasi Chat</button>
-          <button className="btn" onClick={() => { clearChatMessages(channelRef.current); setChats([]); }}>Clear Chat</button>
           <button
             className="btn"
             onClick={() => {
-              const blob = new Blob([JSON.stringify(scene, null, 2)], { type: "application/json" });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = "malz-scene.json";
-              a.click();
-              URL.revokeObjectURL(url);
+              if (isCloud && uid) clearUserChat(uid).catch(() => {});
+              else {
+                clearChatMessages(channelRef.current);
+                setChats([]);
+              }
             }}
           >
-            Export
+            Clear Chat
           </button>
-          <button className="btn" onClick={() => importInputRef.current?.click()}>Import</button>
-          <input
-            ref={importInputRef}
-            type="file"
-            accept="application/json"
-            hidden
-            onChange={async (e) => {
-              const file = e.target.files?.[0];
-              if (!file) return;
-              try {
-                const parsed = JSON.parse(await file.text()) as Partial<SceneConfig>;
-                commitScene({
-                  ...scene,
-                  ...parsed,
-                  orientation: parsed.orientation === "landscape" ? "landscape" : scene.orientation,
-                  version: 6,
-                  layers: Array.isArray(parsed.layers) ? parsed.layers : scene.layers,
-                  guides: { ...scene.guides, ...parsed.guides },
-                  chatTemplate: {
-                    ...scene.chatTemplate,
-                    ...parsed.chatTemplate,
-                    elements: {
-                      ...scene.chatTemplate.elements,
-                      ...parsed.chatTemplate?.elements,
-                    },
-                  },
-                });
-              } catch {
-                setStatusError("File JSON tidak valid.");
-              }
-              e.target.value = "";
-            }}
-          />
-          <a className="btn btn-primary" href={activeRenderHref} target="_blank" rel="noreferrer">Buka Render {scene.orientation === "landscape" ? "Landscape" : "Portrait"}</a>
+          {userProfile?.role === "owner" && (
+            <button className="btn btn-primary" onClick={() => setShowOwnerPanel(true)}>
+              Kelola Akun
+            </button>
+          )}
+          <a className="btn" href={activeRenderHref} target="_blank" rel="noreferrer">
+            Buka Render
+          </a>
+          {onLogout && (
+            <button className="btn btn-danger" onClick={onLogout}>
+              Logout
+            </button>
+          )}
         </div>
       </header>
+
+      {uploadingText && (
+        <div className="status-banner" style={{ background: "rgba(124,58,237,0.22)", borderColor: "#a855f7", color: "#f3e8ff" }}>
+          <span>{uploadingText}</span>
+        </div>
+      )}
 
       {statusError && (
         <div className="status-banner">
@@ -401,6 +473,7 @@ export const EditorPage: React.FC = () => {
               selectedLayerId={selectedLayerId}
               interactive
               showGuides
+              magnetEnabled={magnetEnabled}
               onSelectLayer={setSelectedLayerId}
               onUpdateLayer={patchLayer}
               renderChatOverlay={() => <ChatStreamOverlay template={scene.chatTemplate} messages={chats} />}
@@ -456,6 +529,7 @@ export const EditorPage: React.FC = () => {
                       type="button"
                       className="icon-btn danger"
                       onClick={() => {
+                        if (layer.storagePath) deleteUserAsset(layer.storagePath).catch(() => {});
                         if (layer.kind === "video" && layer.src?.startsWith("idb://")) {
                           deleteVideoBlob(layer.src.slice(6)).catch(() => {});
                         }
@@ -492,8 +566,6 @@ export const EditorPage: React.FC = () => {
                   <input type="checkbox" checked={scene.guides.showGrid} onChange={(e) => commitScene({ ...scene, guides: { ...scene.guides, showGrid: e.target.checked } })} />
                   Grid 3×3
                 </label>
-                <div className="legend-row"><span className="legend-swatch" style={{ background: "rgba(239,68,68,0.55)" }} /><span>Area UI bawaan</span></div>
-                <div className="legend-row"><span className="legend-swatch" style={{ background: "rgba(74,222,128,0.45)" }} /><span>Safe zone</span></div>
               </div>
             </div>
           </section>
@@ -513,7 +585,7 @@ export const EditorPage: React.FC = () => {
             <div className="section-title">Properti Source Terpilih</div>
             {!selectedLayer ? (
               <div style={{ fontSize: 12, color: "#c4b5fd" }}>
-                Klik salah satu layer di kanvas atau di daftar Sources. Tarik 8 titik sudut/sisi untuk resize bebas.
+                Klik layer di kanvas. Aktifkan Magnet agar media otomatis menempel di tepi / tengah dan tidak keluar kanvas.
               </div>
             ) : (
               <>
@@ -530,140 +602,14 @@ export const EditorPage: React.FC = () => {
                   <div className="field"><label>Tinggi</label><input type="number" value={selectedLayer.height} onChange={(e) => patchLayer(selectedLayer.id, { height: Number(e.target.value) || 40 })} /></div>
                 </div>
                 <div className="field">
-                  <label>Scale ({Math.round((selectedLayer.scale || 1) * 100)}%)</label>
-                  <input type="range" min={0.25} max={2.5} step={0.05} value={selectedLayer.scale || 1} onChange={(e) => patchLayer(selectedLayer.id, { scale: Number(e.target.value) })} />
-                </div>
-                <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 8 }}>
-                  <input type="checkbox" checked={selectedLayer.lockAspect} onChange={(e) => patchLayer(selectedLayer.id, { lockAspect: e.target.checked })} />
-                  Kunci Rasio Aspek (atau tahan Shift)
-                </label>
-                <div className="field">
                   <label>Opacity ({Math.round(selectedLayer.opacity * 100)}%)</label>
                   <input type="range" min={0.1} max={1} step={0.05} value={selectedLayer.opacity} onChange={(e) => patchLayer(selectedLayer.id, { opacity: Number(e.target.value) })} />
                 </div>
-                {selectedLayer.kind === "video" && (
-                  <div className="control-card">
-                    <div className="section-title" style={{ marginBottom: 6 }}>Audio Video</div>
-                    <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 8 }}>
-                      <input
-                        type="checkbox"
-                        checked={selectedLayer.muted ?? true}
-                        onChange={(e) => patchLayer(selectedLayer.id, { muted: e.target.checked })}
-                      />
-                      Mute Audio
-                    </label>
-                    <div className="field" style={{ marginBottom: 6 }}>
-                      <label>Volume ({Math.round((selectedLayer.volume ?? 1) * 100)}%)</label>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        disabled={selectedLayer.muted ?? true}
-                        value={selectedLayer.volume ?? 1}
-                        onChange={(e) => patchLayer(selectedLayer.id, { volume: Number(e.target.value) })}
-                      />
-                    </div>
-                    <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12 }}>
-                      <input
-                        type="checkbox"
-                        checked={selectedLayer.loop ?? true}
-                        onChange={(e) => patchLayer(selectedLayer.id, { loop: e.target.checked })}
-                      />
-                      Loop Video
-                    </label>
-                  </div>
-                )}
-                {(selectedLayer.kind === "image" || selectedLayer.kind === "video") && (
-                  <div className="control-card">
-                    <div className="section-title" style={{ marginBottom: 6 }}>Chroma Key (Green Screen)</div>
-                    <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 12, marginBottom: 8 }}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedLayer.chromaKey?.enabled)}
-                        onChange={(e) =>
-                          patchLayer(selectedLayer.id, {
-                            chromaKey: {
-                              enabled: e.target.checked,
-                              color: selectedLayer.chromaKey?.color || "#00ff00",
-                              similarity: selectedLayer.chromaKey?.similarity ?? 0.35,
-                              smoothness: selectedLayer.chromaKey?.smoothness ?? 0.12,
-                            },
-                          })
-                        }
-                      />
-                      Aktifkan Hapus Background
-                    </label>
-                    {selectedLayer.chromaKey?.enabled && (
-                      <>
-                        <div className="field" style={{ marginBottom: 6 }}>
-                          <label>Warna Key (default Hijau)</label>
-                          <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                            <input
-                              type="color"
-                              value={selectedLayer.chromaKey.color || "#00ff00"}
-                              onChange={(e) =>
-                                patchLayer(selectedLayer.id, {
-                                  chromaKey: { ...selectedLayer.chromaKey!, color: e.target.value },
-                                })
-                              }
-                              style={{ width: 42, height: 28, padding: 2 }}
-                            />
-                            <input
-                              value={selectedLayer.chromaKey.color || "#00ff00"}
-                              onChange={(e) =>
-                                patchLayer(selectedLayer.id, {
-                                  chromaKey: { ...selectedLayer.chromaKey!, color: e.target.value },
-                                })
-                              }
-                              style={{ flex: 1 }}
-                            />
-                          </div>
-                        </div>
-                        <div className="field" style={{ marginBottom: 6 }}>
-                          <label>Similarity ({Math.round((selectedLayer.chromaKey.similarity ?? 0.35) * 100)}%)</label>
-                          <input
-                            type="range"
-                            min={0.05}
-                            max={0.85}
-                            step={0.01}
-                            value={selectedLayer.chromaKey.similarity ?? 0.35}
-                            onChange={(e) =>
-                              patchLayer(selectedLayer.id, {
-                                chromaKey: { ...selectedLayer.chromaKey!, similarity: Number(e.target.value) },
-                              })
-                            }
-                          />
-                        </div>
-                        <div className="field" style={{ marginBottom: 2 }}>
-                          <label>Smoothness ({Math.round((selectedLayer.chromaKey.smoothness ?? 0.12) * 100)}%)</label>
-                          <input
-                            type="range"
-                            min={0.01}
-                            max={0.5}
-                            step={0.01}
-                            value={selectedLayer.chromaKey.smoothness ?? 0.12}
-                            onChange={(e) =>
-                              patchLayer(selectedLayer.id, {
-                                chromaKey: { ...selectedLayer.chromaKey!, smoothness: Number(e.target.value) },
-                              })
-                            }
-                          />
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
                 {selectedLayer.kind === "embed" && (
                   <div className="field"><label>URL Embed</label><input value={selectedLayer.url || ""} onChange={(e) => patchLayer(selectedLayer.id, { url: e.target.value })} /></div>
                 )}
                 {selectedLayer.kind === "text" && (
                   <div className="field"><label>Isi Teks</label><textarea rows={2} value={selectedLayer.text || ""} onChange={(e) => patchLayer(selectedLayer.id, { text: e.target.value })} /></div>
-                )}
-                {selectedLayer.kind === "chat" && (
-                  <button className="btn btn-primary" style={{ width: "100%", justifyContent: "center" }} onClick={() => setActiveTab("chat")}>
-                    Buka Editor Live Chat
-                  </button>
                 )}
               </>
             )}
@@ -680,11 +626,11 @@ export const EditorPage: React.FC = () => {
           </aside>
           <main className="chat-editor-preview glass-card">
             <div>
-              <div className="section-title">Link Input Khusus Live Chat (Browser Source)</div>
+              <div className="section-title">Link Input Khusus Live Chat</div>
               <div className="link-box">
                 <input value={chatUrl} readOnly />
                 <button className="btn btn-primary" onClick={() => copyLink(chatUrl, "chat")}>{copiedKey === "chat" ? "Copied!" : "Copy Link Chat"}</button>
-                <a className="btn" href="#/chat" target="_blank" rel="noreferrer">Buka Tab</a>
+                <a className="btn" href={`#/chat${uidQuery}`} target="_blank" rel="noreferrer">Buka Tab</a>
               </div>
             </div>
             <div>
@@ -696,6 +642,8 @@ export const EditorPage: React.FC = () => {
           </main>
         </div>
       )}
+
+      {showOwnerPanel && <OwnerPanelModal onClose={() => setShowOwnerPanel(false)} />}
 
       {sourceModal && (
         <div className="modal-backdrop" onClick={() => setSourceModal(null)}>
@@ -720,8 +668,8 @@ export const EditorPage: React.FC = () => {
       )}
 
       <footer className="app-footer">
-        <span>MalzLiveAssistant • Your Streaming Setup, Always Ready</span>
-        <span>Tip: Drag 8 handle untuk resize • Tahan Shift untuk lock ratio</span>
+        <span>MalzLiveAssistant • Cloud Sync: {isCloud ? "Firebase Active" : "Local Mode"}</span>
+        <span>Magnet Snap-to-Edge aktif • Drag handle untuk resize</span>
       </footer>
     </div>
   );

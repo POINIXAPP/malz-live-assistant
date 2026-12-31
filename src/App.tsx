@@ -1,7 +1,12 @@
 import React, { Component, useEffect, useState } from "react";
+import { onAuthStateChanged, signOut } from "firebase/auth";
+import { auth, isFirebaseConfigured } from "./lib/firebase";
 import { ChatOnlyPage } from "./pages/ChatOnlyPage";
 import { EditorPage } from "./pages/EditorPage";
+import { LoginPage } from "./pages/LoginPage";
 import { RenderPage } from "./pages/RenderPage";
+import { ensureUserProfile } from "./services/cloudService";
+import { UserProfile } from "./types/scene";
 import { resetAllStorage } from "./utils/storage";
 
 class ErrorBoundary extends Component<
@@ -34,14 +39,99 @@ class ErrorBoundary extends Component<
 
 export default function App() {
   const [hash, setHash] = useState(() => window.location.hash);
+  const [authLoading, setAuthLoading] = useState(isFirebaseConfigured);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
   useEffect(() => {
     const onHashChange = () => setHash(window.location.hash);
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
 
-  let page = <EditorPage />;
-  if (hash.startsWith("#/render")) page = <RenderPage />;
-  else if (hash.startsWith("#/chat")) page = <ChatOnlyPage />;
-  return <ErrorBoundary>{page}</ErrorBoundary>;
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthLoading(false);
+      return;
+    }
+    return onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        setProfile(null);
+        setAuthLoading(false);
+        return;
+      }
+      try {
+        const p = await ensureUserProfile(user);
+        setProfile(p);
+      } catch {
+        setProfile(null);
+      } finally {
+        setAuthLoading(false);
+      }
+    });
+  }, []);
+
+  // Route Render & Chat tetap bebas login agar langsung jalan di TikTok LIVE Studio / OBS
+  if (hash.startsWith("#/render")) {
+    return (
+      <ErrorBoundary>
+        <RenderPage />
+      </ErrorBoundary>
+    );
+  }
+  if (hash.startsWith("#/chat")) {
+    return (
+      <ErrorBoundary>
+        <ChatOnlyPage />
+      </ErrorBoundary>
+    );
+  }
+
+  if (authLoading) {
+    return (
+      <div style={{ minHeight: "100vh", display: "grid", placeItems: "center", background: "#090612", color: "#c4b5fd" }}>
+        Memuat sesi akun...
+      </div>
+    );
+  }
+
+  if (!isFirebaseConfigured) {
+    return (
+      <ErrorBoundary>
+        <EditorPage />
+      </ErrorBoundary>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <ErrorBoundary>
+        <LoginPage />
+      </ErrorBoundary>
+    );
+  }
+
+  if (!profile.active) {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", gap: 12, alignItems: "center", justifyContent: "center", background: "#090612", color: "#f3e8ff" }}>
+        <h2 style={{ margin: 0, color: "#fca5a5" }}>Akun Dinonaktifkan</h2>
+        <p style={{ margin: 0, fontSize: 13, color: "#c4b5fd" }}>
+          Hubungi Owner untuk mengaktifkan kembali akses akun {profile.email}.
+        </p>
+        <button className="btn btn-primary" onClick={() => auth && signOut(auth)}>
+          Logout
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <ErrorBoundary>
+      <EditorPage
+        userProfile={profile}
+        onLogout={() => {
+          if (auth) signOut(auth);
+        }}
+      />
+    </ErrorBoundary>
+  );
 }

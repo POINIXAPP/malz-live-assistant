@@ -1,18 +1,47 @@
 import React, { useEffect, useState } from "react";
 import { ChatStreamOverlay } from "../components/ChatStreamOverlay";
+import { isFirebaseConfigured } from "../lib/firebase";
+import { subscribeUserChats, subscribeUserScene } from "../services/cloudService";
 import { ChatMessageItem, SceneConfig, SyncMessage } from "../types/scene";
-import { createSyncChannel, loadChats, loadScene } from "../utils/storage";
+import { createDefaultScene, createSyncChannel, loadChats, loadScene } from "../utils/storage";
+
+function getUidFromHash(): string | null {
+  const hash = window.location.hash;
+  const qIndex = hash.indexOf("?");
+  if (qIndex < 0) return null;
+  const uid = new URLSearchParams(hash.slice(qIndex + 1)).get("uid");
+  return uid ? uid.trim() : null;
+}
 
 export const ChatOnlyPage: React.FC = () => {
-  const [scene, setScene] = useState<SceneConfig>(() => loadScene());
-  const [chats, setChats] = useState<ChatMessageItem[]>(() => loadChats());
+  const [uid, setUid] = useState<string | null>(() => getUidFromHash());
+  const [scene, setScene] = useState<SceneConfig>(() =>
+    uid ? createDefaultScene("portrait") : loadScene()
+  );
+  const [chats, setChats] = useState<ChatMessageItem[]>(() => (uid ? [] : loadChats()));
 
   useEffect(() => {
     document.body.classList.add("render-mode");
-    return () => document.body.classList.remove("render-mode");
+    const onHash = () => setUid(getUidFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      document.body.classList.remove("render-mode");
+      window.removeEventListener("hashchange", onHash);
+    };
   }, []);
 
   useEffect(() => {
+    if (uid && isFirebaseConfigured) {
+      const unsubScene = subscribeUserScene(uid, "portrait", (s) => {
+        if (s) setScene(s);
+      });
+      const unsubChat = subscribeUserChats(uid, setChats);
+      return () => {
+        unsubScene();
+        unsubChat();
+      };
+    }
+
     const ch = createSyncChannel();
     const onChannelMessage = (ev: MessageEvent<SyncMessage>) => {
       const msg = ev.data;
@@ -34,7 +63,7 @@ export const ChatOnlyPage: React.FC = () => {
       window.removeEventListener("storage", onStorage);
       ch?.close();
     };
-  }, []);
+  }, [uid]);
 
   return (
     <div style={{ padding: 12, background: "transparent", overflow: "hidden" }}>

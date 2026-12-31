@@ -10,10 +10,13 @@ interface CanvasStageProps {
   selectedLayerId: string | null;
   interactive?: boolean;
   showGuides?: boolean;
+  magnetEnabled?: boolean;
   onSelectLayer?: (id: string | null) => void;
   onUpdateLayer?: (id: string, patch: Partial<SceneLayer>) => void;
   renderChatOverlay: () => React.ReactNode;
 }
+
+const SNAP_THRESHOLD = 18; // px dalam koordinat kanvas 1080x1920 / 1920x1080
 
 const VideoLayerMedia: React.FC<{ layer: SceneLayer }> = ({ layer }) => {
   const [resolvedSrc, setResolvedSrc] = useState<string | null>(() => {
@@ -95,6 +98,8 @@ type InteractionState =
       startY: number;
       origX: number;
       origY: number;
+      origW: number;
+      origH: number;
     }
   | {
       mode: "resize";
@@ -117,14 +122,17 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
   selectedLayerId,
   interactive = false,
   showGuides = false,
+  magnetEnabled = true,
   onSelectLayer,
   onUpdateLayer,
   renderChatOverlay,
 }) => {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [fitScale, setFitScale] = useState(0.35);
-  const [zoomMultiplier, setZoomMultiplier] = useState(1); // 1 = Fit
+  const [zoomMultiplier, setZoomMultiplier] = useState(1);
   const [interaction, setInteraction] = useState<InteractionState>(null);
+  const [snapGuideX, setSnapGuideX] = useState<number | null>(null);
+  const [snapGuideY, setSnapGuideY] = useState<number | null>(null);
 
   const dim = ORIENTATION_DIMENSIONS[scene.orientation];
   const safeZones = showGuides ? getSafeZones(scene.orientation, scene.guides.platform) : [];
@@ -153,9 +161,51 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       const dy = (e.clientY - interaction.startY) / scale;
 
       if (interaction.mode === "move") {
+        let nextX = interaction.origX + dx;
+        let nextY = interaction.origY + dy;
+        let gx: number | null = null;
+        let gy: number | null = null;
+
+        const maxX = Math.max(0, dim.width - interaction.origW);
+        const maxY = Math.max(0, dim.height - interaction.origH);
+        const centerX = maxX / 2;
+        const centerY = maxY / 2;
+
+        if (magnetEnabled) {
+          // Magnet tepi kiri / kanan / tengah horizontal
+          if (Math.abs(nextX) <= SNAP_THRESHOLD) {
+            nextX = 0;
+            gx = 0;
+          } else if (Math.abs(nextX - maxX) <= SNAP_THRESHOLD) {
+            nextX = maxX;
+            gx = dim.width;
+          } else if (Math.abs(nextX - centerX) <= SNAP_THRESHOLD) {
+            nextX = centerX;
+            gx = dim.width / 2;
+          }
+
+          // Magnet tepi atas / bawah / tengah vertikal
+          if (Math.abs(nextY) <= SNAP_THRESHOLD) {
+            nextY = 0;
+            gy = 0;
+          } else if (Math.abs(nextY - maxY) <= SNAP_THRESHOLD) {
+            nextY = maxY;
+            gy = dim.height;
+          } else if (Math.abs(nextY - centerY) <= SNAP_THRESHOLD) {
+            nextY = centerY;
+            gy = dim.height / 2;
+          }
+
+          // Clamp ketat agar media tidak pernah keluar dari kanvas
+          nextX = Math.max(0, Math.min(maxX, nextX));
+          nextY = Math.max(0, Math.min(maxY, nextY));
+        }
+
+        setSnapGuideX(gx);
+        setSnapGuideY(gy);
         onUpdateLayer?.(interaction.id, {
-          x: Math.round(interaction.origX + dx),
-          y: Math.round(interaction.origY + dy),
+          x: Math.round(nextX),
+          y: Math.round(nextY),
         });
         return;
       }
@@ -191,6 +241,21 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         }
       }
 
+      if (magnetEnabled) {
+        if (nextX < 0) {
+          nextW += nextX;
+          nextX = 0;
+        }
+        if (nextY < 0) {
+          nextH += nextY;
+          nextY = 0;
+        }
+        if (nextX + nextW > dim.width) nextW = dim.width - nextX;
+        if (nextY + nextH > dim.height) nextH = dim.height - nextY;
+        nextW = Math.max(40, nextW);
+        nextH = Math.max(40, nextH);
+      }
+
       onUpdateLayer?.(interaction.id, {
         x: Math.round(nextX),
         y: Math.round(nextY),
@@ -199,24 +264,23 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
       });
     };
 
-    const onPointerUp = () => setInteraction(null);
+    const onPointerUp = () => {
+      setInteraction(null);
+      setSnapGuideX(null);
+      setSnapGuideY(null);
+    };
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
     };
-  }, [interaction, interactive, onUpdateLayer, scale]);
+  }, [dim.height, dim.width, interaction, interactive, magnetEnabled, onUpdateLayer, scale]);
 
   const renderLayerContent = (layer: SceneLayer) => {
     if (layer.kind === "image") {
       return layer.src ? (
-        <ChromaMedia
-          kind="image"
-          src={layer.src}
-          alt={layer.name}
-          chromaKey={layer.chromaKey}
-        />
+        <ChromaMedia kind="image" src={layer.src} alt={layer.name} chromaKey={layer.chromaKey} />
       ) : null;
     }
     if (layer.kind === "video") {
@@ -293,33 +357,10 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           }}
           onClick={(e) => e.stopPropagation()}
         >
-          <button
-            type="button"
-            className="btn"
-            style={{ padding: "3px 9px", fontSize: 13 }}
-            onClick={() => setZoomMultiplier((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}
-          >
-            −
-          </button>
-          <span style={{ fontSize: 12, color: "#e9d5ff", minWidth: 44, textAlign: "center", fontWeight: 700 }}>
-            {Math.round(zoomMultiplier * 100)}%
-          </span>
-          <button
-            type="button"
-            className="btn"
-            style={{ padding: "3px 9px", fontSize: 13 }}
-            onClick={() => setZoomMultiplier((z) => Math.min(3, +(z + 0.25).toFixed(2)))}
-          >
-            +
-          </button>
-          <button
-            type="button"
-            className="btn"
-            style={{ padding: "3px 8px", fontSize: 11 }}
-            onClick={() => setZoomMultiplier(1)}
-          >
-            Fit
-          </button>
+          <button type="button" className="btn" style={{ padding: "3px 9px", fontSize: 13 }} onClick={() => setZoomMultiplier((z) => Math.max(0.5, +(z - 0.25).toFixed(2)))}>−</button>
+          <span style={{ fontSize: 12, color: "#e9d5ff", minWidth: 44, textAlign: "center", fontWeight: 700 }}>{Math.round(zoomMultiplier * 100)}%</span>
+          <button type="button" className="btn" style={{ padding: "3px 9px", fontSize: 13 }} onClick={() => setZoomMultiplier((z) => Math.min(3, +(z + 0.25).toFixed(2)))}>+</button>
+          <button type="button" className="btn" style={{ padding: "3px 8px", fontSize: 11 }} onClick={() => setZoomMultiplier(1)}>Fit</button>
         </div>
       )}
 
@@ -357,10 +398,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 pointerEvents: "none",
               }}
             >
-              <span>
-                {scene.orientation === "portrait" ? "PORTRAIT FRAME" : "LANDSCAPE FRAME"} ({dim.width}×{dim.height})
-              </span>
-              <span>SafeZone: {scene.guides.platform.toUpperCase()}</span>
+              <span>{scene.orientation === "portrait" ? "PORTRAIT FRAME" : "LANDSCAPE FRAME"} ({dim.width}×{dim.height})</span>
+              <span>Magnet: {magnetEnabled ? "ON" : "OFF"} • SafeZone: {scene.guides.platform.toUpperCase()}</span>
             </div>
           )}
 
@@ -376,6 +415,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                 : "transparent",
               border: showGuides && scene.guides.showFrameBorder ? "3px solid #a855f7" : "none",
               boxShadow: showGuides ? "0 0 40px rgba(139, 92, 246, 0.25)" : "none",
+              overflow: "hidden",
             }}
           >
             {showGuides && scene.guides.showGrid && (
@@ -388,6 +428,38 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                   backgroundImage:
                     "linear-gradient(to right, rgba(192,132,252,0.16) 1px, transparent 1px), linear-gradient(to bottom, rgba(192,132,252,0.16) 1px, transparent 1px)",
                   backgroundSize: `${dim.width / 3}px ${dim.height / 3}px`,
+                }}
+              />
+            )}
+
+            {/* Garis panduan magnet saat snap aktif */}
+            {interactive && snapGuideX !== null && (
+              <div
+                style={{
+                  position: "absolute",
+                  left: Math.min(dim.width - 3, Math.max(0, snapGuideX - 1.5)),
+                  top: 0,
+                  bottom: 0,
+                  width: 3,
+                  background: "#22d3ee",
+                  boxShadow: "0 0 12px #22d3ee",
+                  zIndex: 1000,
+                  pointerEvents: "none",
+                }}
+              />
+            )}
+            {interactive && snapGuideY !== null && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: Math.min(dim.height - 3, Math.max(0, snapGuideY - 1.5)),
+                  left: 0,
+                  right: 0,
+                  height: 3,
+                  background: "#22d3ee",
+                  boxShadow: "0 0 12px #22d3ee",
+                  zIndex: 1000,
+                  pointerEvents: "none",
                 }}
               />
             )}
@@ -413,6 +485,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                       startY: e.clientY,
                       origX: layer.x,
                       origY: layer.y,
+                      origW: layer.width,
+                      origH: layer.height,
                     });
                   }}
                   style={{
