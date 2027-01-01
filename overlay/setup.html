@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Malz Chat Overlay</title>
+<style>
+  body { margin:0; padding:22px; background:#0b0716; color:#f5f3ff; font:14px "Segoe UI",sans-serif; }
+  h2 { margin:0 0 10px; color:#c4a7ff; }
+  input { box-sizing:border-box; width:100%; padding:10px; border-radius:8px; border:1px solid #4c3a85; background:#130c25; color:#fff; }
+  button { margin-top:10px; width:100%; padding:10px; border:0; border-radius:8px; background:#7c3aed; color:#fff; font-weight:700; cursor:pointer; }
+  p, li { color:#c4b5fd; line-height:1.5; }
+  #error { color:#fca5a5; min-height:1.5em; margin:8px 0 0; }
+</style>
+</head>
+<body>
+  <h2>Pasang link chat</h2>
+  <p>Di web, buka panel <b>Chat TikTok LIVE</b>, klik <b>Salin link overlay</b>, lalu tempel di sini.</p>
+  <input id="link" placeholder="https://....vercel.app/#/chat?uid=...">
+  <button id="save">Simpan dan tampilkan</button>
+  <p id="error"></p>
+  <ul>
+    <li><b>Ctrl+Alt+E</b> atur posisi dan ukuran</li>
+    <li><b>Ctrl+Alt+H</b> sembunyikan / tampilkan</li>
+    <li><b>Ctrl+Alt+Atas / Bawah</b> besar bubble</li>
+    <li>Menu lain: klik kanan ikon ungu di pojok taskbar</li>
+  </ul>
+  <script>
+    const input = document.getElementById("link");
+    window.setupApi.get().then((v) => (input.value = v));
+    const save = async () => {
+      if (!(await window.setupApi.save(input.value)))
+        document.getElementById("error").textContent = "Link tidak valid. Salin ulang dari web.";
+    };
+    document.getElementById("save").onclick = save;
+    input.onkeydown = (e) => e.key === "Enter" && save();
+  </script>
+</body>
+</html>

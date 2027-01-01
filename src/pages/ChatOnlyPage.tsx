@@ -21,6 +21,14 @@ export const ChatOnlyPage: React.FC = () => {
   );
   const [chats, setChats] = useState<ChatMessageItem[]>(() => (uid ? [] : loadChats()));
 
+  // Aplikasi overlay PC menampilkan contoh bubble saat posisinya sedang diatur
+  const [arranging, setArranging] = useState(false);
+  useEffect(() => {
+    const onArrange = (e: Event) => setArranging(Boolean((e as CustomEvent).detail));
+    window.addEventListener("overlay-editing", onArrange);
+    return () => window.removeEventListener("overlay-editing", onArrange);
+  }, []);
+
   const license = useLicense(isFirebaseConfigured ? uid : null);
 
   useEffect(() => {
@@ -76,7 +84,7 @@ export const ChatOnlyPage: React.FC = () => {
 
   return (
     <div style={{ padding: 12, background: "transparent", overflow: "hidden" }}>
-      <ChatStreamOverlay template={scene.chatTemplate} messages={chats} showSample={false} />
+      <ChatStreamOverlay template={scene.chatTemplate} messages={chats} showSample={arranging} />
     </div>
   );
 };

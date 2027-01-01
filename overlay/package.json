@@ -1,0 +1,23 @@
+{
+  "name": "malz-chat-overlay",
+  "productName": "MalzChatOverlay",
+  "version": "1.0.0",
+  "description": "Chat TikTok LIVE melayang di atas game",
+  "author": "Malz",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "id.malz.chatoverlay",
+    "files": ["main.js", "preload.js", "setup.html"],
+    "win": { "signAndEditExecutable": false },
+    "portable": { "artifactName": "MalzChatOverlay.exe" }
+  }
+}

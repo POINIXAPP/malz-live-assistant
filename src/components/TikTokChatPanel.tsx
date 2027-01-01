@@ -10,6 +10,7 @@ export const TikTokChatPanel: React.FC<{ uid: string; onError: (msg: string) => 
   const [enabled, setEnabled] = useState(false);
   const [status, setStatus] = useState<BridgeStatus | null>(null);
   const [now, setNow] = useState(Date.now());
+  const [copied, setCopied] = useState(false);
 
   useEffect(
     () =>
@@ -29,10 +30,10 @@ export const TikTokChatPanel: React.FC<{ uid: string; onError: (msg: string) => 
     return () => window.clearInterval(t);
   }, []);
 
-  // Bridge mengirim detak tiap 20 detik
-  const alive = Boolean(status && now - status.at < 60_000);
+  // Detak bridge: tiap 20 detik saat tersambung, tiap 5 menit saat akun ini tidak dipakai
+  const alive = Boolean(status && now - status.at < (status.state === "idle" ? 360_000 : 60_000));
   const tone = !alive ? "offline" : status!.state === "connected" ? "ok" : status!.state === "error" ? "error" : "busy";
-  const label = !alive ? "Bridge di PC belum jalan" : status!.message;
+  const label = !alive ? "Bridge belum jalan" : status!.message;
 
   const save = (next: boolean) => {
     const name = cleanUsername(username);
@@ -40,6 +41,8 @@ export const TikTokChatPanel: React.FC<{ uid: string; onError: (msg: string) => 
     setUsername(name);
     setLiveChatConfig(uid, name, next).catch((err) => onError(err.message));
   };
+
+  const overlayLink = `${window.location.origin}${window.location.pathname}#/chat?uid=${uid}`;
 
   return (
     <div>
@@ -59,6 +62,32 @@ export const TikTokChatPanel: React.FC<{ uid: string; onError: (msg: string) => 
         onClick={() => window.open(`#/reader?uid=${uid}`, "malz-reader", "popup,width=420,height=720")}
       >
         <Icon name="eye" /> Baca chat di layar sendiri
+      </button>
+      <button
+        type="button"
+        className="btn btn-primary"
+        style={{ width: "100%", marginTop: 8 }}
+        onClick={() => {
+          window.location.href = `malzchat://open?link=${encodeURIComponent(overlayLink)}`;
+        }}
+      >
+        Tampilkan bubble chat di layar saya
+      </button>
+      <div className="hint" style={{ marginTop: 4 }}>
+        Khusus PC Windows. Jalankan MalzChatOverlay.exe sekali dulu, sesudah itu tombol ini bisa membukanya.
+      </div>
+      <button
+        type="button"
+        className="btn"
+        style={{ width: "100%", marginTop: 8 }}
+        onClick={() =>
+          navigator.clipboard
+            .writeText(overlayLink)
+            .then(() => setCopied(true))
+            .catch(() => onError("Gagal menyalin link."))
+        }
+      >
+        {copied ? "Link tersalin" : "Salin link overlay"}
       </button>
     </div>
   );
