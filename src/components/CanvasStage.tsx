@@ -256,9 +256,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     };
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerUp);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerUp);
     };
   }, [dim.height, dim.width, interaction, interactive, magnetEnabled, onUpdateLayer, scale]);
 
@@ -276,7 +278,11 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
         <iframe
           src={layer.url}
           title={layer.name}
+          allow="autoplay"
           style={{
+            // Tanpa ini Chrome memberi latar putih pada widget transparan (Saweria, Sociabuzz)
+            colorScheme: "normal",
+            background: "transparent",
             width: "100%",
             height: "100%",
             border: "none",
@@ -326,6 +332,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
     <div style={{ position: "relative", width: "100%", height: "100%", display: "flex", flexDirection: "column" }}>
       {showGuides && (
         <div
+          className="zoom-bar"
           style={{
             position: "absolute",
             right: 12,
@@ -358,7 +365,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
           justifyContent: zoomMultiplier > 1 ? "flex-start" : "center",
           padding: showGuides ? 32 : 0,
         }}
-        onClick={() => onSelectLayer?.(null)}
+        onPointerDown={() => onSelectLayer?.(null)}
       >
         <div
           style={{
@@ -389,6 +396,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
 
           <div
             style={{
+              // Ukuran pegangan resize tetap nyaman di layar, terutama untuk jari
+              ["--hs" as string]: `${(window.matchMedia("(pointer: coarse)").matches ? 16 : 11) / Math.max(0.05, scale)}px`,
               width: dim.width,
               height: dim.height,
               transform: `scale(${scale})`,
@@ -490,6 +499,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({
                         ? "2px dashed rgba(192,132,252,0.55)"
                         : "none",
                     userSelect: "none",
+                    touchAction: interactive ? "none" : "auto",
                   }}
                 >
                   <div

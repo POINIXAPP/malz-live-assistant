@@ -6,21 +6,34 @@ service cloud.firestore {
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner';
     }
 
+    // Akun aktif = owner, lifetime, atau trial yang belum habis (akun lama = lifetime)
+    function licensed(userId) {
+      let p = get(/databases/$(database)/documents/users/$(userId)).data;
+      return p.get('active', true) == true && (
+        p.get('role', '') == 'owner' ||
+        p.get('plan', 'lifetime') == 'lifetime' ||
+        (p.get('plan', '') == 'trial' && p.get('expiresAt', 0) > request.time.toMillis())
+      );
+    }
+
     match /users/{userId} {
       allow read: if request.auth != null && (request.auth.uid == userId || isOwner());
-      // Akun baru otomatis "streamer". Role "owner" diset manual di Firebase Console.
-      allow create: if isOwner() || (request.auth != null &&
-        request.auth.uid == userId && request.resource.data.role == 'streamer');
+      // Daftar sendiri hanya boleh berstatus "pending" sampai diaktifkan Owner
+      allow create: if isOwner() || (request.auth != null && request.auth.uid == userId &&
+        request.resource.data.role == 'streamer' && request.resource.data.plan == 'pending');
       allow update, delete: if isOwner();
 
-      // Publik untuk dibaca supaya link render jalan di TikTok LIVE Studio
-      match /scenes/{docId} {
+      match /public/license {
         allow read: if true;
-        allow write: if request.auth != null && (request.auth.uid == userId || isOwner());
+        allow write: if isOwner();
+      }
+      match /scenes/{docId} {
+        allow read: if licensed(userId) || isOwner();
+        allow write: if isOwner() || (request.auth != null && request.auth.uid == userId && licensed(userId));
       }
       match /chat/{docId} {
-        allow read: if true;
-        allow write: if request.auth != null && (request.auth.uid == userId || isOwner());
+        allow read: if licensed(userId) || isOwner();
+        allow write: if isOwner() || (request.auth != null && request.auth.uid == userId && licensed(userId));
       }
     }
   }

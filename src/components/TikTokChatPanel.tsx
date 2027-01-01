@@ -52,6 +52,14 @@ export const TikTokChatPanel: React.FC<{ uid: string; onError: (msg: string) => 
         </button>
       </div>
       <span className={`sync-pill ${tone}`} style={{ fontSize: 12 }}>{label}</span>
+      <button
+        type="button"
+        className="btn"
+        style={{ width: "100%", marginTop: 8 }}
+        onClick={() => window.open(`#/reader?uid=${uid}`, "malz-reader", "popup,width=420,height=720")}
+      >
+        <Icon name="eye" /> Baca chat di layar sendiri
+      </button>
     </div>
   );
 };

@@ -5,6 +5,8 @@ import { ChatStreamOverlay } from "../components/ChatStreamOverlay";
 import { Icon, IconName } from "../components/Icons";
 import { LayerInspectorExtras } from "../components/LayerInspectorExtras";
 import { TikTokChatPanel } from "../components/TikTokChatPanel";
+import { planLabel } from "../utils/license";
+import { useViewMode, ViewMode } from "../utils/useViewMode";
 import { OwnerPanelModal } from "../components/OwnerPanelModal";
 import { isFirebaseConfigured } from "../lib/firebase";
 import {
@@ -76,6 +78,8 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
   const [modalTitle, setModalTitle] = useState("");
   const [modalValue, setModalValue] = useState("");
   const [cloudReady, setCloudReady] = useState(!isCloud);
+  const { viewMode, setViewMode, mobile } = useViewMode();
+  const [mobileTab, setMobileTab] = useState<"canvas" | "source" | "props" | "link">("canvas");
   const [saveState, setSaveState] = useState<"saved" | "saving" | "error">("saved");
 
   // Selalu berisi scene terbaru, juga setelah proses upload yang lama
@@ -473,14 +477,14 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
   ];
 
   return (
-    <div className="app-frame">
+    <div className={`app-frame ${mobile ? "mobile" : ""}`}>
       <header className="global-header">
         <div className="brand-wrap">
           <img src="./assets/logo-mz-symbol.png" alt="MZ" className="brand-logo-img" />
           <div>
             <div className="brand-title">MalzLive<span>Assistant</span></div>
             <div className="brand-sub">
-              {userProfile ? `${userProfile.displayName} • ${userProfile.role.toUpperCase()}` : "Local Mode"}
+              {userProfile ? `${userProfile.displayName} • ${userProfile.role === "owner" ? "OWNER" : planLabel(userProfile)}` : "Local Mode"}
             </div>
           </div>
         </div>
@@ -495,6 +499,11 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
         </div>
 
         <div className="header-actions">
+          <select className="select" value={viewMode} title="Tampilan" onChange={(e) => setViewMode(e.target.value as ViewMode)}>
+            <option value="auto">Tampilan: Otomatis</option>
+            <option value="desktop">Mode Desktop</option>
+            <option value="android">Mode Android</option>
+          </select>
           <select
             className="select"
             value={scene.orientation}
@@ -566,7 +575,7 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
       )}
 
       {activeTab === "setup" ? (
-        <div className={`studio-body ${cloudReady ? "" : "is-loading"}`}>
+        <div className={`studio-body ${cloudReady ? "" : "is-loading"}`} data-tab={mobileTab}>
           <aside className="studio-dock glass-card">
             <div className="panel-title">
               <Icon name="layers" /> Sources / Layers <small>atas → bawah</small>
@@ -665,6 +674,7 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
           </main>
 
           <aside className="studio-inspector glass-card">
+            <div className="sec-link">
             {isCloud && uid && <TikTokChatPanel uid={uid} onError={setStatusError} />}
             <div className="panel-title"><Icon name="link" /> Link Browser Source</div>
             {([
@@ -682,6 +692,8 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
               </div>
             ))}
 
+            </div>
+            <div className="sec-props">
             <div className="panel-title"><Icon name="info" /> Properti Source Terpilih</div>
             {!selectedLayer ? (
               <div className="hint">
@@ -719,7 +731,24 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
                 )}
               </>
             )}
+            </div>
           </aside>
+
+          {mobile && (
+            <nav className="mobile-nav">
+              {([
+                ["canvas", "eye", "Kanvas"],
+                ["source", "layers", "Source"],
+                ["props", "info", "Properti"],
+                ["link", "link", "Link & Chat"],
+              ] as const).map(([key, icon, label]) => (
+                <button key={key} type="button" className={mobileTab === key ? "active" : ""} onClick={() => setMobileTab(key)}>
+                  <Icon name={icon} size={18} />
+                  {label}
+                </button>
+              ))}
+            </nav>
+          )}
         </div>
       ) : (
         <div className="chat-editor-body">

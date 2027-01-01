@@ -2,9 +2,20 @@ import React, { useEffect, useState } from "react";
 import {
   createStreamerAccount,
   setStreamerActive,
+  setStreamerPlan,
   subscribeAllStreamers,
 } from "../services/cloudService";
 import { UserProfile } from "../types/scene";
+import { planLabel } from "../utils/license";
+
+const PLAN_OPTIONS = [
+  ["1", "Trial 1 hari"],
+  ["3", "Trial 3 hari"],
+  ["7", "Trial 7 hari"],
+  ["30", "Trial 30 hari"],
+  ["life", "Lifetime"],
+] as const;
+const toDays = (v: string) => (v === "life" ? null : Number(v));
 
 interface OwnerPanelModalProps {
   onClose: () => void;
@@ -15,6 +26,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({ onClose }) => 
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [plan, setPlan] = useState("3");
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -29,7 +41,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({ onClose }) => 
     setErr(null);
     setCreating(true);
     try {
-      const p = await createStreamerAccount(displayName, email, password);
+      const p = await createStreamerAccount(displayName, email, password, toDays(plan));
       setMsg(`Akun ${p.email} berhasil dibuat!`);
       setDisplayName("");
       setEmail("");
@@ -73,13 +85,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({ onClose }) => 
 
         <form
           onSubmit={handleCreate}
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr 1fr auto",
-            gap: 8,
-            alignItems: "end",
-            marginBottom: 14,
-          }}
+          className="owner-form"
         >
           <div className="field" style={{ margin: 0 }}>
             <label>Nama Streamer</label>
@@ -110,6 +116,12 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({ onClose }) => 
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Min. 6 karakter"
             />
+          </div>
+          <div className="field" style={{ margin: 0 }}>
+            <label>Paket</label>
+            <select value={plan} onChange={(e) => setPlan(e.target.value)}>
+              {PLAN_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+            </select>
           </div>
           <button type="submit" className="btn btn-primary" disabled={creating}>
             {creating ? "Membuat..." : "+ Buat Akun"}
@@ -144,6 +156,7 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({ onClose }) => 
               key={u.uid}
               style={{
                 display: "flex",
+                flexWrap: "wrap",
                 justifyContent: "space-between",
                 alignItems: "center",
                 gap: 12,
@@ -168,6 +181,9 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({ onClose }) => 
                   >
                     {u.role.toUpperCase()}
                   </span>
+                  {u.role !== "owner" && (
+                    <span className="badge-kind" style={{ marginLeft: 6 }}>{planLabel(u)}</span>
+                  )}
                 </div>
                 <div style={{ fontSize: 11, color: "#c4b5fd" }}>
                   {u.email} • UID: {u.uid.slice(0, 10)}...
@@ -193,13 +209,25 @@ export const OwnerPanelModal: React.FC<OwnerPanelModalProps> = ({ onClose }) => 
                   Copy Landscape
                 </button>
                 {u.role !== "owner" && (
-                  <button
-                    className={`btn ${u.active ? "btn-danger" : "btn-primary"}`}
-                    style={{ fontSize: 11 }}
-                    onClick={() => setStreamerActive(u.uid, !u.active)}
-                  >
-                    {u.active ? "Nonaktifkan" : "Aktifkan"}
-                  </button>
+                  <>
+                    <select
+                      className="select"
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) setStreamerPlan(u, toDays(e.target.value)).catch((x) => setErr(x.message));
+                      }}
+                    >
+                      <option value="">Atur paket...</option>
+                      {PLAN_OPTIONS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+                    </select>
+                    <button
+                      className={`btn ${u.active ? "btn-danger" : "btn-primary"}`}
+                      style={{ fontSize: 11 }}
+                      onClick={() => setStreamerActive(u, !u.active).catch((x) => setErr(x.message))}
+                    >
+                      {u.active ? "Nonaktifkan" : "Aktifkan"}
+                    </button>
+                  </>
                 )}
               </div>
             </div>

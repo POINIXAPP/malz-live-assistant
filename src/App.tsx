@@ -4,8 +4,10 @@ import { auth, isFirebaseConfigured } from "./lib/firebase";
 import { ChatOnlyPage } from "./pages/ChatOnlyPage";
 import { EditorPage } from "./pages/EditorPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ReaderPage } from "./pages/ReaderPage";
 import { RenderPage } from "./pages/RenderPage";
-import { ensureUserProfile } from "./services/cloudService";
+import { ensureUserProfile, subscribeProfile } from "./services/cloudService";
+import { isLicensed } from "./utils/license";
 import { UserProfile } from "./types/scene";
 import { resetAllStorage } from "./utils/storage";
 
@@ -70,11 +72,31 @@ export default function App() {
     });
   }, []);
 
+  // Perubahan paket dari Owner langsung berlaku tanpa login ulang
+  const [, setTick] = useState(0);
+  const profileUid = profile?.uid;
+  useEffect(() => {
+    if (!profileUid) return;
+    const unsub = subscribeProfile(profileUid, setProfile);
+    const timer = window.setInterval(() => setTick((t) => t + 1), 30_000);
+    return () => {
+      unsub();
+      window.clearInterval(timer);
+    };
+  }, [profileUid]);
+
   // Route Render & Chat tetap bebas login agar langsung jalan di TikTok LIVE Studio / OBS
   if (hash.startsWith("#/render")) {
     return (
       <ErrorBoundary>
         <RenderPage />
+      </ErrorBoundary>
+    );
+  }
+  if (hash.startsWith("#/reader")) {
+    return (
+      <ErrorBoundary>
+        <ReaderPage />
       </ErrorBoundary>
     );
   }
@@ -110,12 +132,14 @@ export default function App() {
     );
   }
 
-  if (!profile.active) {
+  if (!isLicensed(profile)) {
     return (
       <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", gap: 12, alignItems: "center", justifyContent: "center", background: "#090612", color: "#f3e8ff" }}>
-        <h2 style={{ margin: 0, color: "#fca5a5" }}>Akun Dinonaktifkan</h2>
-        <p style={{ margin: 0, fontSize: 13, color: "#c4b5fd" }}>
-          Hubungi Owner untuk mengaktifkan kembali akses akun {profile.email}.
+        <h2 style={{ margin: 0, color: "#fca5a5" }}>
+          {!profile.active ? "Akun Dinonaktifkan" : profile.plan === "pending" ? "Akun Belum Diaktifkan" : "Masa Trial Habis"}
+        </h2>
+        <p style={{ margin: 0, fontSize: 13, color: "#c4b5fd", textAlign: "center", padding: "0 20px" }}>
+          Hubungi Owner untuk mengaktifkan akses akun {profile.email}.
         </p>
         <button className="btn btn-primary" onClick={() => auth && signOut(auth)}>
           Logout

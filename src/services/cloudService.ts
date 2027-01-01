@@ -10,6 +10,7 @@ import {
 import { createAuthUserWithoutSwitch, db, OWNER_EMAIL } from "../lib/firebase";
 import { ChatMessageItem, Orientation, SceneConfig, UserProfile } from "../types/scene";
 import { createDefaultScene, normalizeScene } from "../utils/storage";
+import { License, Plan } from "../utils/license";
 
 export async function ensureUserProfile(user: User): Promise<UserProfile> {
   if (!db) throw new Error("Firestore belum aktif.");
@@ -26,6 +27,8 @@ export async function ensureUserProfile(user: User): Promise<UserProfile> {
     role: isOwner ? "owner" : "streamer",
     active: true,
     createdAt: Date.now(),
+    // Daftar sendiri (bukan dibuat Owner) belum bisa dipakai sampai diaktifkan
+    plan: "pending",
   };
   await setDoc(refDoc, profile);
   return profile;
@@ -44,7 +47,8 @@ export function subscribeAllStreamers(cb: (users: UserProfile[]) => void): () =>
 export async function createStreamerAccount(
   displayName: string,
   email: string,
-  password: string
+  password: string,
+  trialDays: number | null
 ): Promise<UserProfile> {
   if (!db) throw new Error("Firestore belum aktif.");
   const created = await createAuthUserWithoutSwitch(email.trim(), password);
@@ -55,8 +59,10 @@ export async function createStreamerAccount(
     role: "streamer",
     active: true,
     createdAt: Date.now(),
+    ...planFields(trialDays),
   };
   await setDoc(doc(db, "users", created.uid), profile);
+  await writeLicense(profile);
   // Inisialisasi scene default portrait & landscape milik streamer tersebut
   await setDoc(
     doc(db, "users", created.uid, "scenes", "portrait"),
@@ -69,9 +75,54 @@ export async function createStreamerAccount(
   return profile;
 }
 
-export async function setStreamerActive(uid: string, active: boolean): Promise<void> {
+const planFields = (trialDays: number | null): { plan: Plan; expiresAt: number } =>
+  trialDays === null
+    ? { plan: "lifetime", expiresAt: 0 }
+    : { plan: "trial", expiresAt: Date.now() + trialDays * 86_400_000 };
+
+/** Salinan status paket yang boleh dibaca halaman render tanpa login */
+async function writeLicense(p: UserProfile): Promise<void> {
   if (!db) return;
-  await updateDoc(doc(db, "users", uid), { active });
+  await setDoc(doc(db, "users", p.uid, "public", "license"), {
+    active: p.active,
+    role: p.role,
+    plan: p.plan ?? "lifetime",
+    expiresAt: p.expiresAt ?? 0,
+  });
+}
+
+export async function setStreamerActive(user: UserProfile, active: boolean): Promise<void> {
+  if (!db) return;
+  await updateDoc(doc(db, "users", user.uid), { active });
+  await writeLicense({ ...user, active });
+}
+
+/** trialDays null = lifetime */
+export async function setStreamerPlan(user: UserProfile, trialDays: number | null): Promise<void> {
+  if (!db) return;
+  const fields = { ...planFields(trialDays), active: true };
+  await updateDoc(doc(db, "users", user.uid), fields);
+  await writeLicense({ ...user, ...fields });
+}
+
+export function subscribeLicense(uid: string, cb: (license: License | null) => void): () => void {
+  if (!db) {
+    cb(null);
+    return () => {};
+  }
+  return onSnapshot(
+    doc(db, "users", uid, "public", "license"),
+    (snap) => cb(snap.exists() ? (snap.data() as License) : null),
+    // Penguncian sebenarnya ada di Firestore Rules
+    () => cb(null)
+  );
+}
+
+export function subscribeProfile(uid: string, cb: (profile: UserProfile) => void): () => void {
+  if (!db) return () => {};
+  return onSnapshot(doc(db, "users", uid), (snap) => {
+    if (snap.exists()) cb(snap.data() as UserProfile);
+  });
 }
 
 export async function saveUserScene(uid: string, scene: SceneConfig): Promise<void> {

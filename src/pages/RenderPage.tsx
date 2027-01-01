@@ -4,6 +4,7 @@ import { ChatStreamOverlay } from "../components/ChatStreamOverlay";
 import { isFirebaseConfigured } from "../lib/firebase";
 import { subscribeUserChats, subscribeUserScene } from "../services/cloudService";
 import { ChatMessageItem, Orientation, SceneConfig, SyncMessage } from "../types/scene";
+import { useLicense } from "../utils/useLicense";
 import { createDefaultScene, createSyncChannel, getSceneStorageKey, loadChats, loadScene } from "../utils/storage";
 
 function getRenderParamsFromHash(): { orientation: Orientation; uid: string | null } {
@@ -29,6 +30,7 @@ export const RenderPage: React.FC = () => {
   );
   const [ready, setReady] = useState(() => !params.uid);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const license = useLicense(isFirebaseConfigured ? params.uid : null);
   // Tambahkan &debug=1 di ujung link untuk melihat status sinkronisasi
   const debug = window.location.hash.includes("debug=1");
 
@@ -51,6 +53,11 @@ export const RenderPage: React.FC = () => {
     // Mode Cloud (Firebase) untuk TikTok LIVE Studio / OBS lintas browser
     if (params.uid && isFirebaseConfigured) {
       setReady(false);
+      if (!license.ok) {
+        setChats([]);
+        setSyncError(license.ready ? "Paket tidak aktif / trial habis. Hubungi Owner." : null);
+        return;
+      }
       const unsubScene = subscribeUserScene(
         params.uid,
         params.orientation,
@@ -97,7 +104,7 @@ export const RenderPage: React.FC = () => {
       window.removeEventListener("storage", onStorage);
       ch?.close();
     };
-  }, [params.orientation, params.uid]);
+  }, [params.orientation, params.uid, license.ready, license.ok]);
 
   return (
     <div style={{ width: "100vw", height: "100vh", background: "transparent", overflow: "hidden" }}>

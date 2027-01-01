@@ -13,6 +13,8 @@ export interface UserProfile {
   role: UserRole;
   active: boolean;
   createdAt: number;
+  plan?: "trial" | "lifetime" | "pending";
+  expiresAt?: number;
 }
 
 export interface ChromaKeyConfig {

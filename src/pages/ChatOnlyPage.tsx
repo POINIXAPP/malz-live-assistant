@@ -3,6 +3,7 @@ import { ChatStreamOverlay } from "../components/ChatStreamOverlay";
 import { isFirebaseConfigured } from "../lib/firebase";
 import { subscribeUserChats, subscribeUserScene } from "../services/cloudService";
 import { ChatMessageItem, SceneConfig, SyncMessage } from "../types/scene";
+import { useLicense } from "../utils/useLicense";
 import { createDefaultScene, createSyncChannel, loadChats, loadScene } from "../utils/storage";
 
 function getUidFromHash(): string | null {
@@ -20,6 +21,8 @@ export const ChatOnlyPage: React.FC = () => {
   );
   const [chats, setChats] = useState<ChatMessageItem[]>(() => (uid ? [] : loadChats()));
 
+  const license = useLicense(isFirebaseConfigured ? uid : null);
+
   useEffect(() => {
     document.documentElement.classList.add("render-mode");
     document.body.classList.add("render-mode");
@@ -34,6 +37,10 @@ export const ChatOnlyPage: React.FC = () => {
 
   useEffect(() => {
     if (uid && isFirebaseConfigured) {
+      if (!license.ok) {
+        setChats([]);
+        return;
+      }
       const unsubScene = subscribeUserScene(uid, "portrait", (s) => {
         if (s) setScene(s);
       });
@@ -65,7 +72,7 @@ export const ChatOnlyPage: React.FC = () => {
       window.removeEventListener("storage", onStorage);
       ch?.close();
     };
-  }, [uid]);
+  }, [uid, license.ok]);
 
   return (
     <div style={{ padding: 12, background: "transparent", overflow: "hidden" }}>
