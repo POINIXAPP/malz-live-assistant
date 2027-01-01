@@ -73,6 +73,17 @@ export const TikTokChatPanel: React.FC<{ uid: string; onError: (msg: string) => 
       >
         Tampilkan bubble chat di layar saya
       </button>
+      {import.meta.env.VITE_OVERLAY_DOWNLOAD_URL && (
+        <a
+          className="btn"
+          style={{ display: "block", textAlign: "center", textDecoration: "none", marginTop: 8 }}
+          href={import.meta.env.VITE_OVERLAY_DOWNLOAD_URL}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Download aplikasi overlay
+        </a>
+      )}
       <div className="hint" style={{ marginTop: 4 }}>
         Khusus PC Windows. Jalankan MalzChatOverlay.exe sekali dulu, sesudah itu tombol ini bisa membukanya.
       </div>

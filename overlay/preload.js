@@ -1,10 +1,14 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-// Halaman pengaturan lokal saja yang mendapat akses menyimpan link
+// Hanya halaman pengaturan lokal yang boleh mengatur aplikasi
 if (location.protocol === "file:") {
   contextBridge.exposeInMainWorld("setupApi", {
-    get: () => ipcRenderer.invoke("get-link"),
+    get: () => ipcRenderer.invoke("get-state"),
+    paste: () => ipcRenderer.invoke("read-clipboard"),
     save: (link) => ipcRenderer.invoke("save-link", link),
+    set: (key, value) => ipcRenderer.send("set", key, value),
+    action: (name) => ipcRenderer.send("action", name),
+    onState: (callback) => ipcRenderer.on("state", (_e, value) => callback(value)),
   });
 }
 

@@ -5,35 +5,73 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Malz Chat Overlay</title>
 <style>
-  body { margin:0; padding:22px; background:#0b0716; color:#f5f3ff; font:14px "Segoe UI",sans-serif; }
-  h2 { margin:0 0 10px; color:#c4a7ff; }
-  input { box-sizing:border-box; width:100%; padding:10px; border-radius:8px; border:1px solid #4c3a85; background:#130c25; color:#fff; }
-  button { margin-top:10px; width:100%; padding:10px; border:0; border-radius:8px; background:#7c3aed; color:#fff; font-weight:700; cursor:pointer; }
-  p, li { color:#c4b5fd; line-height:1.5; }
-  #error { color:#fca5a5; min-height:1.5em; margin:8px 0 0; }
+  body { margin:0; padding:16px 18px; background:#0b0716; color:#f5f3ff; font:14px "Segoe UI",sans-serif; }
+  h3 { margin:16px 0 8px; color:#c4a7ff; font-size:14px; }
+  h3:first-child { margin-top:0; }
+  input[type=text] { box-sizing:border-box; width:100%; padding:9px; border-radius:8px; border:1px solid #4c3a85; background:#130c25; color:#fff; }
+  input[type=range] { width:100%; accent-color:#8b5cf6; }
+  button { padding:9px; border:1px solid #4c3a85; border-radius:8px; background:#1c1236; color:#fff; font-weight:600; cursor:pointer; }
+  button.main { background:#7c3aed; border-color:#7c3aed; }
+  button.danger { background:#b91c1c; border-color:#b91c1c; width:100%; margin-top:16px; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px; }
+  label { display:flex; justify-content:space-between; color:#c4b5fd; margin-top:8px; }
+  p { color:#a99bd0; line-height:1.4; font-size:12px; margin:8px 0 0; }
+  #error { color:#fca5a5; min-height:1.2em; margin:4px 0 0; }
 </style>
 </head>
 <body>
-  <h2>Pasang link chat</h2>
-  <p>Di web, buka panel <b>Chat TikTok LIVE</b>, klik <b>Salin link overlay</b>, lalu tempel di sini.</p>
-  <input id="link" placeholder="https://....vercel.app/#/chat?uid=...">
-  <button id="save">Simpan dan tampilkan</button>
+  <h3>Link overlay (dari web: Salin link overlay)</h3>
+  <input type="text" id="link" placeholder="https://....vercel.app/#/chat?uid=...">
+  <div class="row"><button class="main" id="paste">Tempel dan tampilkan</button><button id="save">Simpan link</button></div>
   <p id="error"></p>
-  <ul>
-    <li><b>Ctrl+Alt+E</b> atur posisi dan ukuran</li>
-    <li><b>Ctrl+Alt+H</b> sembunyikan / tampilkan</li>
-    <li><b>Ctrl+Alt+Atas / Bawah</b> besar bubble</li>
-    <li>Menu lain: klik kanan ikon ungu di pojok taskbar</li>
-  </ul>
+
+  <h3>Tampilan</h3>
+  <label><span>Besar bubble</span><span id="scaleText"></span></label>
+  <input type="range" id="scale" min="0.5" max="2" step="0.05">
+  <label><span>Ketebalan (opacity)</span><span id="opacityText"></span></label>
+  <input type="range" id="opacity" min="0.2" max="1" step="0.05">
+  <label><span>Lebar area</span><span id="widthText"></span></label>
+  <input type="range" id="width" min="200" max="1200" step="10">
+  <label><span>Tinggi area</span><span id="heightText"></span></label>
+  <input type="range" id="height" min="140" max="1400" step="10">
+
+  <h3>Posisi</h3>
+  <div class="row"><button data-act="tl">Kiri atas</button><button data-act="tr">Kanan atas</button></div>
+  <div class="row"><button data-act="bl">Kiri bawah</button><button data-act="br">Kanan bawah</button></div>
+  <div class="row"><button class="main" data-act="edit" id="edit">Geser bebas</button><button data-act="visible" id="visible">Sembunyikan</button></div>
+  <label><span>Sembunyikan dari rekaman / siaran</span><input type="checkbox" id="hide"></label>
+
+  <button class="danger" data-act="quit">Tutup overlay</button>
+  <p>Tombol minus: overlay tetap jalan. Tombol silang: overlay mati. Darurat: Ctrl+Alt+Q.</p>
+
   <script>
-    const input = document.getElementById("link");
-    window.setupApi.get().then((v) => (input.value = v));
-    const save = async () => {
-      if (!(await window.setupApi.save(input.value)))
-        document.getElementById("error").textContent = "Link tidak valid. Salin ulang dari web.";
+    const api = window.setupApi;
+    const $ = (id) => document.getElementById(id);
+    const percent = { scale: true, opacity: true };
+    const show = (s) => {
+      for (const key of ["scale", "opacity", "width", "height"]) {
+        if (document.activeElement !== $(key)) $(key).value = s[key];
+        $(key + "Text").textContent = percent[key] ? Math.round(s[key] * 100) + "%" : s[key] + " px";
+      }
+      $("hide").checked = s.hideFromCapture;
+      $("edit").textContent = s.editing ? "Kunci posisi" : "Geser bebas";
+      $("visible").textContent = s.visible ? "Sembunyikan" : "Tampilkan";
     };
-    document.getElementById("save").onclick = save;
-    input.onkeydown = (e) => e.key === "Enter" && save();
+    const refresh = () => api.get().then(show);
+    api.get().then((s) => { $("link").value = s.link; show(s); });
+    api.onState(show);
+    for (const key of ["scale", "opacity", "width", "height"])
+      $(key).oninput = (e) => api.set(key, Number(e.target.value));
+    $("hide").onchange = (e) => api.set("hideFromCapture", e.target.checked);
+    document.querySelectorAll("[data-act]").forEach((b) => (b.onclick = () => api.action(b.dataset.act)));
+    const save = async () => {
+      const ok = await api.save($("link").value);
+      $("error").textContent = ok ? "" : "Link tidak valid. Salin ulang dari web.";
+      if (ok) setTimeout(refresh, 500);
+    };
+    $("save").onclick = save;
+    $("link").onkeydown = (e) => e.key === "Enter" && save();
+    $("paste").onclick = async () => { $("link").value = await api.paste(); save(); };
   </script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 // Overlay chat: jendela transparan, selalu di depan, tembus klik.
-const { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen } = require("electron");
+const { app, BrowserWindow, clipboard, Menu, Tray, globalShortcut, ipcMain, nativeImage, screen } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 
 const configFile = () => path.join(app.getPath("userData"), "config.json");
-let config = { link: "", bounds: null, scale: 1, hideFromCapture: true };
+let config = { link: "", bounds: null, scale: 1, opacity: 1, hideFromCapture: true };
 let overlay = null;
 let setup = null;
 let tray = null;
@@ -55,6 +55,7 @@ function setEditing(next) {
   overlay.setFocusable(editing);
   overlay.webContents.send("editing", editing);
   buildMenu();
+  pushState();
 }
 
 function defaultBounds() {
@@ -89,6 +90,7 @@ function createOverlay() {
   overlay.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   overlay.setContentProtection(config.hideFromCapture);
   overlay.setIgnoreMouseEvents(true);
+  overlay.setOpacity(config.opacity);
   overlay.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   overlay.webContents.on("did-finish-load", () => {
     overlay.webContents.insertCSS(css);
@@ -103,32 +105,88 @@ function createOverlay() {
   overlay.loadURL(config.link).catch(() => {});
 }
 
+/** Jendela pengaturan: tampil di taskbar, menutupnya berarti mematikan overlay */
 function openSetup() {
-  if (setup) return setup.focus();
+  if (setup) {
+    if (setup.isMinimized()) setup.restore();
+    return setup.focus();
+  }
   setup = new BrowserWindow({
-    width: 520,
-    height: 430,
+    width: 460,
+    height: 720,
     title: "Malz Chat Overlay",
     autoHideMenuBar: true,
-    alwaysOnTop: true,
     webPreferences: { preload: path.join(__dirname, "preload.js") },
   });
   setup.loadFile("setup.html");
+  // Klik kanan di kolom link: Tempel / Salin
+  setup.webContents.on("context-menu", () =>
+    Menu.buildFromTemplate([{ role: "cut" }, { role: "copy" }, { role: "paste" }, { role: "selectAll" }]).popup({ window: setup })
+  );
+  setup.webContents.once("did-finish-load", () => {
+    setup?.show();
+    setup?.focus();
+    setup?.webContents.focus();
+  });
   setup.on("closed", () => {
     setup = null;
-    if (!overlay) app.quit();
+    app.quit();
   });
+}
+
+const state = () => ({
+  link: config.link,
+  scale: config.scale,
+  opacity: config.opacity,
+  hideFromCapture: config.hideFromCapture,
+  editing,
+  visible: Boolean(overlay?.isVisible()),
+  running: Boolean(overlay),
+  width: overlay?.getBounds().width ?? 440,
+  height: overlay?.getBounds().height ?? 460,
+});
+const pushState = () => setup?.webContents.send("state", state());
+
+const clamp = (v, min, max) => Math.min(max, Math.max(min, Number(v) || min));
+
+function setValue(key, value) {
+  if (key === "scale") {
+    config.scale = clamp(value, 0.5, 2);
+    applyStyle();
+  } else if (key === "opacity") {
+    config.opacity = clamp(value, 0.2, 1);
+    overlay?.setOpacity(config.opacity);
+  } else if ((key === "width" || key === "height") && overlay) {
+    const limit = key === "width" ? [200, 1200] : [140, 1400];
+    overlay.setBounds({ ...overlay.getBounds(), [key]: Math.round(clamp(value, ...limit)) });
+    config.bounds = overlay.getBounds();
+  } else if (key === "hideFromCapture" && Boolean(value) !== config.hideFromCapture) {
+    toggleCapture();
+  }
+  saveConfig();
+  pushState();
+}
+
+/** Tempel ke salah satu sudut layar tempat overlay berada */
+function moveTo(corner) {
+  if (!overlay) return;
+  const b = overlay.getBounds();
+  const { workArea: a } = screen.getDisplayMatching(b);
+  const x = corner.endsWith("l") ? a.x + 12 : a.x + a.width - b.width - 12;
+  const y = corner.startsWith("t") ? a.y + 12 : a.y + a.height - b.height - 12;
+  overlay.setBounds({ ...b, x, y });
+  config.bounds = overlay.getBounds();
+  saveConfig();
 }
 
 function toggleVisible() {
   if (!overlay) return;
   if (overlay.isVisible()) overlay.hide();
   else overlay.showInactive();
+  pushState();
 }
 function changeScale(delta) {
-  config.scale = Math.round(Math.min(2, Math.max(0.5, config.scale + delta)) * 10) / 10;
-  saveConfig();
-  applyStyle();
+  setValue("scale", Math.round((config.scale + delta) * 10) / 10);
 }
 function toggleCapture() {
   config.hideFromCapture = !config.hideFromCapture;
@@ -147,7 +205,7 @@ function buildMenu() {
       { label: "Bubble lebih kecil (Ctrl+Alt+Bawah)", click: () => changeScale(-0.1) },
       { label: "Sembunyikan dari rekaman / siaran", type: "checkbox", checked: config.hideFromCapture, click: toggleCapture },
       { type: "separator" },
-      { label: "Ganti link chat...", click: openSetup },
+      { label: "Buka pengaturan", click: openSetup },
       { label: "Keluar", click: () => app.quit() },
     ])
   );
@@ -160,7 +218,7 @@ function createTray() {
   for (let i = 0; i < size * size; i++) pixels.set([246, 92, 139, 255], i * 4); // BGRA
   tray = new Tray(nativeImage.createFromBitmap(pixels, { width: size, height: size }));
   tray.setToolTip("Malz Chat Overlay");
-  tray.on("click", () => setEditing(!editing));
+  tray.on("click", openSetup);
   buildMenu();
 }
 
@@ -184,12 +242,26 @@ function showLink(url) {
     overlay.loadURL(url).catch(() => {});
     overlay.showInactive();
   }
-  setup?.close();
+  openSetup();
+  pushState();
 }
 
-ipcMain.handle("get-link", () => config.link);
+const fromSetup = (event) => Boolean(setup) && event.sender === setup.webContents;
+ipcMain.handle("get-state", () => state());
+ipcMain.on("set", (event, key, value) => fromSetup(event) && setValue(key, value));
+ipcMain.on("action", (event, name) => {
+  if (!fromSetup(event)) return;
+  if (name === "quit") app.quit();
+  else if (name === "edit") setEditing(!editing);
+  else if (name === "visible") toggleVisible();
+  else if (["tl", "tr", "bl", "br"].includes(name)) moveTo(name);
+});
+// Cadangan kalau mengetik / Ctrl+V tidak berfungsi
+ipcMain.handle("read-clipboard", async (event) =>
+  fromSetup(event) ? String(await clipboard.readText()).trim() : ""
+);
 ipcMain.handle("save-link", (event, input) => {
-  if (!setup || event.sender !== setup.webContents) return false;
+  if (!fromSetup(event)) return false;
   const url = toOverlayUrl(input);
   if (!url) return false;
   showLink(url);
@@ -212,7 +284,7 @@ else {
   app.on("second-instance", (_e, argv) => {
     const url = linkFromArgs(argv);
     if (url) showLink(url);
-    else setEditing(true);
+    else openSetup();
   });
   app.whenReady().then(() => {
     loadConfig();
@@ -226,10 +298,12 @@ else {
     else if (saved) {
       config.link = saved;
       createOverlay();
+      openSetup();
     } else openSetup();
 
     globalShortcut.register("Control+Alt+E", () => setEditing(!editing));
     globalShortcut.register("Control+Alt+H", toggleVisible);
+    globalShortcut.register("Control+Alt+Q", () => app.quit());
     globalShortcut.register("Control+Alt+Up", () => changeScale(0.1));
     globalShortcut.register("Control+Alt+Down", () => changeScale(-0.1));
 
