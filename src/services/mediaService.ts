@@ -9,6 +9,7 @@ export const isMediaConfigured = Boolean(CLOUD_NAME && UPLOAD_PRESET);
 
 // Batas file paket gratis Cloudinary
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_SOUND_BYTES = 5 * 1024 * 1024;
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 
 export interface UploadedMedia {
@@ -21,7 +22,7 @@ export interface UploadedMedia {
 export function uploadUserAsset(
   uid: string,
   file: File,
-  folder: "images" | "videos" | "bubble",
+  folder: "images" | "videos" | "bubble" | "sounds",
   onProgress?: (percent: number) => void
 ): Promise<UploadedMedia> {
   return new Promise((resolve, reject) => {
@@ -33,8 +34,9 @@ export function uploadUserAsset(
       );
       return;
     }
-    const isVideo = folder === "videos";
-    const limit = isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES;
+    // Cloudinary memakai jalur "video" juga untuk audio
+    const isVideo = folder === "videos" || folder === "sounds";
+    const limit = folder === "videos" ? MAX_VIDEO_BYTES : folder === "sounds" ? MAX_SOUND_BYTES : MAX_IMAGE_BYTES;
     if (file.size > limit) {
       reject(new Error(`${file.name} terlalu besar. Maksimal ${limit / 1024 / 1024} MB.`));
       return;

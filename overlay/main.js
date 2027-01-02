@@ -7,6 +7,8 @@ const configFile = () => path.join(app.getPath("userData"), "config.json");
 let config = { link: "", bounds: null, scale: 1, opacity: 1, hideFromCapture: true };
 let overlay = null;
 let setup = null;
+let sounds = null;
+let soundKeys = [];
 let tray = null;
 let editing = false;
 
@@ -179,6 +181,52 @@ function moveTo(corner) {
   saveConfig();
 }
 
+/* Soundboard: halaman web (login sekali) + pintasan yang tetap jalan saat main game */
+function releaseSoundKeys() {
+  soundKeys.forEach((k) => globalShortcut.unregister(k));
+  soundKeys = [];
+}
+
+function openSounds() {
+  if (sounds) {
+    if (sounds.isMinimized()) sounds.restore();
+    return sounds.focus();
+  }
+  const link = toOverlayUrl(config.link);
+  if (!link) return openSetup();
+  const url = new URL(link);
+  sounds = new BrowserWindow({
+    width: 520,
+    height: 680,
+    title: "Soundboard",
+    autoHideMenuBar: true,
+    webPreferences: { preload: path.join(__dirname, "preload.js"), backgroundThrottling: false },
+  });
+  sounds.soundOrigin = url.origin;
+  sounds.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+  sounds.on("closed", () => {
+    releaseSoundKeys();
+    sounds = null;
+    pushState();
+  });
+  sounds.loadURL(`${url.origin}${url.pathname}#/sounds`).catch(() => {});
+}
+
+const SHORTCUT = /^(?:(?:(?:Control|Alt|Shift)\+){1,3}(?:[A-Z0-9]|num\d|F\d{1,2})|num\d|F\d{1,2})$/;
+ipcMain.on("sound-keys", (event, json) => {
+  if (!sounds || event.sender !== sounds.webContents) return;
+  if (new URL(event.senderFrame.url).origin !== sounds.soundOrigin) return;
+  releaseSoundKeys();
+  let list = [];
+  try {
+    list = JSON.parse(json);
+  } catch {}
+  for (const [key, id] of Array.isArray(list) ? list.slice(0, 40) : []) {
+    if (!SHORTCUT.test(key) || globalShortcut.isRegistered(key)) continue;
+    if (globalShortcut.register(key, () => sounds?.webContents.send("sound-press", String(id)))) soundKeys.push(key);
+  }
+});
+
 function toggleVisible() {
   if (!overlay) return;
   if (overlay.isVisible()) overlay.hide();
@@ -206,6 +254,7 @@ function buildMenu() {
       { label: "Sembunyikan dari rekaman / siaran", type: "checkbox", checked: config.hideFromCapture, click: toggleCapture },
       { type: "separator" },
       { label: "Buka pengaturan", click: openSetup },
+      { label: "Buka Soundboard", click: openSounds },
       { label: "Keluar", click: () => app.quit() },
     ])
   );
@@ -252,6 +301,7 @@ ipcMain.on("set", (event, key, value) => fromSetup(event) && setValue(key, value
 ipcMain.on("action", (event, name) => {
   if (!fromSetup(event)) return;
   if (name === "quit") app.quit();
+  else if (name === "sounds") openSounds();
   else if (name === "edit") setEditing(!editing);
   else if (name === "visible") toggleVisible();
   else if (["tl", "tr", "bl", "br"].includes(name)) moveTo(name);

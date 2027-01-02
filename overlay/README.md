@@ -20,3 +20,7 @@ Dari kode sumber: klik `start-overlay.bat`. Membuat exe sendiri: `npm install` l
 2. Di Vercel tambahkan env `VITE_OVERLAY_DOWNLOAD_URL` berisi link itu, lalu redeploy.
 3. Teman login ke web, klik **Download aplikasi overlay**, jalankan sekali, lalu klik
    **Tampilkan bubble chat di layar saya**. Link otomatis mengikuti akun masing-masing.
+
+## Soundboard
+Jendela pengaturan > **Buka Soundboard** > login akun web > minimize.
+Pintasan (bawaan Ctrl+Alt+1 sampai 6) jalan saat game aktif. Ubah di "Atur suara & pintasan".

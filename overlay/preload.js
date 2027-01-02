@@ -17,7 +17,7 @@ let editing = false;
 let layer = null;
 
 function render() {
-  if (location.protocol === "file:" || !document.body) return;
+  if (location.protocol === "file:" || !location.hash.startsWith("#/chat") || !document.body) return;
   layer?.remove();
   layer = null;
   if (!editing) return;
@@ -61,6 +61,7 @@ ipcRenderer.on("editing", (_e, value) => {
 // Skala bubble mengikuti lebar jendela, dikali pilihan besar/kecil
 let scale = 1;
 function fit() {
+  if (!location.hash.startsWith("#/chat")) return;
   const root = document.querySelector("#root > div");
   const bubble = root?.querySelector(":scope > div > div");
   if (!bubble) return;
@@ -83,3 +84,10 @@ window.addEventListener("DOMContentLoaded", () => {
   if (location.protocol === "file:") return;
   new MutationObserver(fit).observe(document.body, { childList: true, subtree: true });
 });
+
+// Jembatan pintasan Soundboard antara halaman web dan aplikasi
+if (location.protocol !== "file:") {
+  window.addEventListener("soundboard-keys", (e) => ipcRenderer.send("sound-keys", String(e.detail)));
+  ipcRenderer.on("sound-press", (_e, id) => window.dispatchEvent(new CustomEvent("soundboard-press", { detail: id })));
+  window.addEventListener("DOMContentLoaded", () => window.dispatchEvent(new CustomEvent("soundboard-hello")));
+}

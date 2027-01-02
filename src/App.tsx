@@ -6,6 +6,7 @@ import { EditorPage } from "./pages/EditorPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ReaderPage } from "./pages/ReaderPage";
 import { RenderPage } from "./pages/RenderPage";
+import { SoundboardPanel } from "./components/SoundboardPanel";
 import { ensureUserProfile, subscribeProfile } from "./services/cloudService";
 import { isLicensed } from "./utils/license";
 import { UserProfile } from "./types/scene";
@@ -145,6 +146,21 @@ export default function App() {
           Logout
         </button>
       </div>
+    );
+  }
+
+  // Soundboard layar penuh: untuk HP dan jendela aplikasi overlay
+  if (hash.startsWith("#/sounds")) {
+    return (
+      <ErrorBoundary>
+        <div className="sound-page">
+          <div className="sound-head">
+            <strong>Soundboard • {profile.displayName}</strong>
+            <a className="btn" href="#/">Editor</a>
+          </div>
+          <SoundboardPanel uid={profile.uid} />
+        </div>
+      </ErrorBoundary>
     );
   }
 

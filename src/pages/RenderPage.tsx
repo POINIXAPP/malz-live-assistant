@@ -4,6 +4,7 @@ import { ChatStreamOverlay } from "../components/ChatStreamOverlay";
 import { isFirebaseConfigured } from "../lib/firebase";
 import { subscribeUserChats, subscribeUserScene } from "../services/cloudService";
 import { ChatMessageItem, Orientation, SceneConfig, SyncMessage } from "../types/scene";
+import { useSoundOutput } from "../utils/soundPlayer";
 import { useLicense } from "../utils/useLicense";
 import { createDefaultScene, createSyncChannel, getSceneStorageKey, loadChats, loadScene } from "../utils/storage";
 
@@ -33,6 +34,11 @@ export const RenderPage: React.FC = () => {
   const license = useLicense(isFirebaseConfigured ? params.uid : null);
   // Tambahkan &debug=1 di ujung link untuk melihat status sinkronisasi
   const debug = window.location.hash.includes("debug=1");
+
+  // Soundboard: tambahkan &sound=off di link untuk membisukan
+  const [soundError, setSoundError] = useState<string | null>(null);
+  const soundOn = isFirebaseConfigured && license.ok && !window.location.hash.includes("sound=off");
+  useSoundOutput(params.uid, soundOn, setSoundError);
 
   useEffect(() => {
     document.documentElement.classList.add("render-mode");
@@ -110,7 +116,7 @@ export const RenderPage: React.FC = () => {
     <div style={{ width: "100vw", height: "100vh", background: "transparent", overflow: "hidden" }}>
       {debug && (
         <div className="render-debug">
-          {syncError ?? (ready ? `Tersambung • ${scene.layers.length} layer • ${window.innerWidth}×${window.innerHeight}` : "Memuat...")}
+          {syncError ?? soundError ?? (ready ? `Tersambung • ${scene.layers.length} layer • ${window.innerWidth}×${window.innerHeight}` : "Memuat...")}
         </div>
       )}
       {ready && <CanvasStage

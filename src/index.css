@@ -651,3 +651,22 @@ input[type="checkbox"], input[type="range"] { accent-color: var(--violet); }
 .app-frame.mobile .handle-n, .app-frame.mobile .handle-e,
 .app-frame.mobile .handle-s, .app-frame.mobile .handle-w { display: none; }
 .app-frame.mobile .zoom-bar { transform: scale(0.7); transform-origin: bottom right; right: 6px !important; bottom: 6px !important; }
+
+/* Soundboard */
+.mode-tab { text-decoration: none; }
+.sound-page { height: 100vh; overflow: auto; box-sizing: border-box; padding: 16px; background: #090612; color: #f3e8ff; }
+.sound-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+.sound-head a { text-decoration: none; }
+.soundboard { max-width: 900px; margin: 0 auto; }
+.sound-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; }
+.sound-here { display: flex; gap: 6px; align-items: center; font-size: 13px; }
+.sound-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.sound-grid.editing { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); }
+.sound-pad { min-height: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid #5b3fb0; border-radius: 14px; background: linear-gradient(160deg, #2b1a55, #160d2e); color: #fff;
+  cursor: pointer; font-size: 15px; touch-action: manipulation; }
+.sound-pad:active { transform: scale(0.96); background: #7c3aed; }
+.sound-pad small { color: #c4b5fd; font-size: 11px; }
+.sound-card { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid #3b2a6e; border-radius: 12px; background: #130c25; }
+.sound-input { padding: 7px; border-radius: 8px; border: 1px solid #4c3a85; background: #0b0716; color: #fff; }
+.sound-row { display: flex; gap: 6px; flex-wrap: wrap; }

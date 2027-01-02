@@ -496,6 +496,11 @@ export const EditorPage: React.FC<EditorPageProps> = ({ userProfile, onLogout })
           <button className={`mode-tab ${activeTab === "chat" ? "active" : ""}`} onClick={() => setActiveTab("chat")}>
             <Icon name="chat" /> Editor Live Chat
           </button>
+          {isCloud && (
+            <a className="mode-tab" href="#/sounds">
+              <Icon name="play" /> Soundboard
+            </a>
+          )}
         </div>
 
         <div className="header-actions">
